@@ -6,7 +6,7 @@ O modelo é: código em `/opt/finance-chat`, dados em `/var/lib/finance-chat`, s
 
 ## 1. Node.js
 
-É preciso Node.js 20 ou mais recente:
+É preciso Node.js 22 ou mais recente (a biblioteca de passkeys exige o 22):
 
 ```bash
 node --version
@@ -99,6 +99,20 @@ Abra `https://chat.exemplo.com` e crie a primeira conta (o primeiro usuário sem
 
 Para cadastrar outra pessoa: coloque `ALLOW_SIGNUP=true`, rode `sudo systemctl restart finance-chat`, peça o cadastro e volte para `false`.
 
+### Verificação em duas etapas e passkeys
+
+Nada a configurar no servidor: cada usuário ativa o app autenticador e cadastra passkeys em **Configurações → Segurança e autenticação**. Passkeys funcionam pelo domínio com HTTPS (`https://chat.exemplo.com`, com o Caddy acima); por IP ou HTTP a opção aparece desativada. Com nginx, os dois `proxy_set_header` acima bastam.
+
+Se alguém perder o celular e os códigos de recuperação, ou esquecer a senha:
+
+```bash
+cd /opt/finance-chat
+sudo -u finance-chat env DATA_DIR=/var/lib/finance-chat node scripts/admin.js users
+sudo -u finance-chat env DATA_DIR=/var/lib/finance-chat node scripts/admin.js disable-2fa <usuário>
+sudo -u finance-chat env DATA_DIR=/var/lib/finance-chat node scripts/admin.js remove-passkeys <usuário>
+sudo -u finance-chat env DATA_DIR=/var/lib/finance-chat node scripts/admin.js reset-password <usuário>
+```
+
 ## App instalável (PWA)
 
 A instalação no celular e o service worker exigem HTTPS, que o Caddy já fornece. Nada precisa ser configurado no servidor: `manifest.webmanifest`, `sw.js` e `icons/` são servidos pelo próprio Finance Chat. Depois de atualizar o código, o app instalado usa a versão nova na próxima abertura com conexão.
@@ -163,3 +177,5 @@ journalctl -u finance-chat -n 50
 ```
 
 As migrações rodam sozinhas na inicialização. Para voltar uma versão, faça `git checkout <commit anterior>`, `npm ci --omit=dev` e reinicie. Se a versão nova tiver migrado o banco, restaure o backup feito antes da atualização: a versão antiga recusa iniciar com um banco mais novo.
+
+**Para a 0.8 (segurança e passkeys):** confira `node --version` antes. A 0.8 exige **Node.js 22** ou mais recente; com um Node mais antigo, atualize-o primeiro (e o caminho no `ExecStart`, se mudar). O banco ganha três migrações (tema, app autenticador e passkeys), aplicadas na inicialização. O app para computador 0.3.0 depende desta versão do servidor: atualize o servidor primeiro e depois publique os instaladores novos em `DESKTOP_DIR`.

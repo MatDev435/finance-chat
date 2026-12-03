@@ -36,6 +36,7 @@ export function secondFactorFields(container) {
   const passkeyDefault = passkeyText.textContent;
   let methods = [];
   let current = null;
+  let blocked = false;
 
   function use(method) {
     current = method;
@@ -58,6 +59,7 @@ export function secondFactorFields(container) {
     show(factors) {
       const result = secondFactorMethods(factors, passkeyBlocker());
       methods = result.methods;
+      blocked = result.blocked;
       code.value = '';
       recovery.value = '';
       passkeyText.textContent = result.blocked
@@ -74,6 +76,7 @@ export function secondFactorFields(container) {
       if (block.hidden || !current) return {};
       if (current === 'code') return { code: code.value.trim() };
       if (current === 'recovery') return { recoveryCode: recovery.value.trim() };
+      if (blocked) throw Object.assign(new Error(passkeyText.textContent), { field: 'passkey' });
       return { passkey: await answerPasskeyPrompt(api, '/api/security/passkey-challenge') };
     },
     focusFor(field) {

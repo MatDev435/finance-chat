@@ -16,9 +16,26 @@ A Web Speech API **não** é usada no app: nas webviews embutidas (e no Electron
 | --- | --- |
 | Principal | O site do Finance Chat. Fechar esconde na bandeja; sair pelo menu da bandeja. |
 | Registro rápido | A página `/quick` do site, numa janela sem moldura, sempre por cima e sem ícone na barra de tarefas. A altura acompanha o conteúdo. Esconde com Esc, ao perder o foco ou depois de um registro bem-sucedido. |
-| Configurações do app | Página embutida: endereço do servidor, atalho, sons, início com o sistema. |
 
 As janelas principal e rápida começam numa página embutida que confere o servidor (`GET /health`, feito pelo Rust) e então abre o site. Na primeira execução, ela pede o endereço. Servidor fora do ar: mensagem acessível com **Tentar de novo**.
+
+## Configurações do app
+
+Desde a versão 0.3.0 não há mais janela própria: as configurações ficam no site, em **Configurações → App para computador → Este app** (versão, atalho, sons, início com o sistema), visíveis só dentro do app. **Configurações do app…** no menu da bandeja mostra a janela principal já nessa aba (depois do login, se a sessão tiver expirado).
+
+**Trocar o endereço** leva a janela principal de volta à página de conexão embutida (com **Cancelar**). Só essa página salva um endereço novo, e o app reinicia em seguida: o site nunca pode apontar o app (e o microfone) para outro servidor.
+
+O app 0.3.0 precisa do servidor 0.8.0 ou mais novo (com a aba nova). Um app antigo num servidor novo mostra um aviso na aba, apontando para a janela de configurações da bandeja.
+
+## Entrar pelo navegador (passkeys)
+
+A janela do app usa a webview do sistema, onde passkeys não funcionam de forma confiável. Por isso a tela de login do app oferece **Entrar pelo navegador**:
+
+1. O app pede ao servidor um pedido de entrada e abre `/?handoff=<id>` no navegador padrão (comando `open_browser_login`, que monta o endereço a partir do servidor configurado; o site só passa o id).
+2. No navegador, a pessoa entra como preferir (passkey, gerenciador de senhas, app autenticador), confere o código `XXXX-XXXX` que aparece nos dois lados e clica em **Autorizar**.
+3. O app, que consulta o servidor a cada 2 segundos, recebe a própria sessão e entra. O pedido vale 5 minutos e uma vez; **Recusar** avisa o app.
+
+Um app antigo (sem o comando) mostra o endereço para copiar e abrir no navegador.
 
 ## Atalho global: tocar ou segurar
 
@@ -76,14 +93,17 @@ Requisito do projeto em todas as janelas:
 - O app abre o site configurado; o resto continua com o servidor (cookies `HttpOnly`, CSRF, CSP).
 - O site só pode chamar o conjunto de comandos `site` (`src-tauri/permissions/default.toml`):
   - mostrar, esconder e redimensionar a janela rápida;
-  - abrir a janela principal ou as configurações;
+  - abrir a janela principal (ou as configurações do app nela);
   - ligar e desligar a captura de voz;
-  - ler um resumo (versão, atalho, se a voz está pronta).
+  - abrir a própria página de entrada no navegador do sistema (`open_browser_login`: só o id do pedido, o endereço é o do servidor configurado);
+  - ler um resumo (versão, atalho, se a voz está pronta) e as configurações do app;
+  - salvar atalho, sons e início com o sistema (`save_preferences`);
+  - voltar à página de conexão embutida (`change_server`).
 - A permissão é concedida **em tempo de execução, só para a origem configurada**, e só nas janelas principal e rápida.
-- O site **não** pode alterar configurações, baixar arquivos nem ler o sistema de arquivos.
+- O site **não** pode trocar o endereço do servidor (só a página de conexão embutida chama `save_settings`), baixar arquivos nem ler o sistema de arquivos.
 - A captura de voz sempre toca o som de início (se ligado) e mostra o estado na janela rápida.
 - A CSP do servidor só acrescenta os endereços do IPC do Tauri (`ipc:` e `http://ipc.localhost`) ao `connect-src`.
-- Configurações do app sem segredos (endereço, atalho, modelo, sons) em JSON na pasta de configuração. A sessão fica nos cookies da webview, como num navegador.
+- Configurações do app sem segredos (endereço, atalho, sons) em JSON na pasta de configuração. A sessão fica nos cookies da webview, como num navegador.
 
 ## Limitações conhecidas
 
@@ -91,4 +111,5 @@ Requisito do projeto em todas as janelas:
 - Linux: a bandeja precisa da `libayatana-appindicator3` (dependência do pacote `.deb`). Sem ela, o app funciona sem bandeja, e fechar a janela principal encerra o app.
 - Sem assinatura de código, o Windows e o macOS mostram avisos na instalação.
 - Sem atualização automática: novas versões são baixadas pelas configurações do site.
+- Passkeys não funcionam dentro da janela do app: use **Entrar pelo navegador**. Para cadastrar uma passkey, abra o site no navegador.
 - A voz precisa de internet e do modo IA ativado com a chave da OpenAI (cada transcrição tem um custo pequeno, registrado nas configurações do site).
