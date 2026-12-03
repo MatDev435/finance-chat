@@ -70,6 +70,7 @@ let authMode = 'login';
 
 function setAuthMode(mode) {
   authMode = mode;
+  showMfaStep(false);
   for (const tab of document.querySelectorAll('.segmented [data-mode]')) tab.setAttribute('aria-selected', String(tab.dataset.mode === mode));
   $('#auth-submit').textContent = mode === 'register' ? 'Criar conta' : 'Entrar';
   authForm.elements.password.autocomplete = mode === 'register' ? 'new-password' : 'current-password';
@@ -100,15 +101,89 @@ authForm.addEventListener('submit', async (event) => {
   submit.disabled = true;
   error.hidden = true;
   try {
-    await api('POST', authMode === 'register' ? '/api/auth/register' : '/api/auth/login', {
+    const result = await api('POST', authMode === 'register' ? '/api/auth/register' : '/api/auth/login', {
       username: authForm.elements.username.value,
       password: authForm.elements.password.value,
     });
     authForm.reset();
+    if (result.mfaRequired) {
+      showMfaStep(true, result.methods);
+      return;
+    }
     await boot();
   } catch (failure) {
     error.textContent = failure.message;
     error.hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+/* Second step of the login (authenticator app active): a code from the app or a recovery code. */
+
+const mfaForm = $('#mfa-form');
+let mfaRecovery = false;
+/** Shown once in the workspace after a login with a recovery code. */
+let pendingNotice = '';
+
+function setMfaRecovery(value) {
+  mfaRecovery = value;
+  $('#mfa-code-field').hidden = value;
+  $('#mfa-recovery-field').hidden = !value;
+  $('#mfa-switch').textContent = value ? 'Usar o código do app autenticador' : 'Usar um código de recuperação';
+  $('#mfa-intro').textContent = value
+    ? 'Digite um dos seus códigos de recuperação. Cada código funciona uma vez.'
+    : 'Digite o código de 6 dígitos que aparece no seu app autenticador.';
+}
+
+function showMfaStep(visible) {
+  mfaForm.hidden = !visible;
+  authForm.hidden = visible;
+  $('.auth-card .segmented').hidden = visible;
+  $('#mfa-error').hidden = true;
+  mfaForm.reset();
+  setMfaRecovery(false);
+  if (visible) $('#mfa-title').focus();
+}
+
+$('#mfa-switch').addEventListener('click', () => {
+  setMfaRecovery(!mfaRecovery);
+  mfaForm.elements[mfaRecovery ? 'recoveryCode' : 'code'].focus();
+});
+
+$('#mfa-cancel').addEventListener('click', () => {
+  showMfaStep(false);
+  authForm.elements.username.focus();
+});
+
+mfaForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submit = $('#mfa-submit');
+  const error = $('#mfa-error');
+  submit.disabled = true;
+  error.hidden = true;
+  try {
+    const body = mfaRecovery ? { recoveryCode: mfaForm.elements.recoveryCode.value.trim() } : { code: mfaForm.elements.code.value.trim() };
+    const result = await api('POST', '/api/auth/mfa', body);
+    if (typeof result.recoveryCodesLeft === 'number') {
+      const left = result.recoveryCodesLeft;
+      pendingNotice = left
+        ? `Você entrou com um código de recuperação. Restam ${left}. Se perdeu o celular, gere novos códigos em Configurações → Segurança e autenticação.`
+        : 'Você usou o último código de recuperação. Gere novos códigos em Configurações → Segurança e autenticação.';
+    }
+    showMfaStep(false);
+    await boot();
+  } catch (failure) {
+    if (failure.code === 'MFA_EXPIRED') {
+      showMfaStep(false);
+      $('#auth-error').textContent = failure.message;
+      $('#auth-error').hidden = false;
+      authForm.elements.username.focus();
+      return;
+    }
+    error.textContent = failure.message;
+    error.hidden = false;
+    mfaForm.elements[mfaRecovery ? 'recoveryCode' : 'code'].select();
   } finally {
     submit.disabled = false;
   }
@@ -363,6 +438,10 @@ async function loadAccounts({ initial = false } = {}) {
   }
   renderAccountList();
   renderView();
+  if (initial && pendingNotice) {
+    setAccountsStatus(pendingNotice, true);
+    pendingNotice = '';
+  }
   if (initial) focusComposer();
 }
 

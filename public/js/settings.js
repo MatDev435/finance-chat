@@ -2,12 +2,13 @@ import { api } from './api.js';
 import { createAiSettings } from './ai-settings.js';
 import { createAppearance } from './appearance.js';
 import { createDesktopCard } from './desktop-card.js';
+import { createSecuritySettings } from './security-settings.js';
 import { createTabs } from './tabs.js';
 
 /**
  * Settings panel, split into tabs (left column on large screens, a row on top of
  * the content on small ones): general (default account, session), appearance,
- * Actual Budget connection, AI and the desktop app.
+ * security and authentication, Actual Budget connection, AI and the desktop app.
  */
 export function createSettings({ panel, onDefaultSaved, onThemeSaved, onAiChange, onEditConnection, onLogout, onClose }) {
   const form = panel.querySelector('#default-account-form');
@@ -69,6 +70,8 @@ export function createSettings({ panel, onDefaultSaved, onThemeSaved, onAiChange
   const aiSettings = createAiSettings({ section: panel.querySelector('#ai-settings'), onChange: onAiChange });
   const desktopCard = createDesktopCard(panel.querySelector('#desktop-card'));
   const appearance = createAppearance({ section: panel.querySelector('#theme-settings'), onSaved: onThemeSaved });
+  let currentUser = null;
+  const security = createSecuritySettings({ panel: panel.querySelector('#settings-tabpanel-security'), getUser: () => currentUser });
 
   panel.querySelector('#edit-connection').addEventListener('click', () => onEditConnection());
   panel.querySelector('#settings-logout').addEventListener('click', () => onLogout());
@@ -92,7 +95,9 @@ export function createSettings({ panel, onDefaultSaved, onThemeSaved, onAiChange
       summaryRow('Acesso', connection.authMethod === 'token' ? 'Chave de API' : 'Senha do servidor');
       summaryRow('Criptografia', connection.hasEncryptionPassword ? 'Senha salva' : 'Não usada');
 
+      currentUser = me.user;
       appearance.open(me.settings.theme);
+      security.open();
       aiSettings.open();
       desktopCard.open();
 

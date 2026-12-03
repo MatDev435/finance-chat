@@ -8,7 +8,7 @@
  * Network first: when online the newest files are always used (no stale
  * version after an update); the cache is only a fallback when offline.
  */
-const CACHE = 'finance-chat-shell-v12';
+const CACHE = 'finance-chat-shell-v13';
 const SHELL = [
   '/',
   '/app.css',
@@ -26,6 +26,7 @@ const SHELL = [
   '/js/navigation.js',
   '/js/quick.js',
   '/js/quick-keys.js',
+  '/js/security-settings.js',
   '/js/settings.js',
   '/js/setup.js',
   '/js/tabs.js',

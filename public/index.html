@@ -55,6 +55,26 @@
           <p class="form-error" id="auth-error" role="alert" hidden></p>
           <button class="primary-button" id="auth-submit" type="submit">Entrar</button>
         </form>
+        <form id="mfa-form" class="stack-form" novalidate hidden aria-labelledby="mfa-title">
+          <div class="panel-heading">
+            <h2 id="mfa-title" tabindex="-1">Verificação em duas etapas</h2>
+            <p id="mfa-intro">Digite o código de 6 dígitos que aparece no seu app autenticador.</p>
+          </div>
+          <label class="field" id="mfa-code-field">
+            <span>Código do app autenticador</span>
+            <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+          </label>
+          <label class="field" id="mfa-recovery-field" hidden>
+            <span>Código de recuperação</span>
+            <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+          </label>
+          <p class="form-error" id="mfa-error" role="alert" hidden></p>
+          <button class="primary-button" id="mfa-submit" type="submit">Verificar</button>
+          <div class="form-footer">
+            <button class="link-button" id="mfa-switch" type="button">Usar um código de recuperação</button>
+            <button class="link-button" id="mfa-cancel" type="button">Voltar</button>
+          </div>
+        </form>
       </div>
     </section>
 
@@ -198,6 +218,7 @@
               <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Seções das configurações" aria-orientation="vertical">
                 <button type="button" role="tab" class="settings-tab" id="settings-tab-general" data-tab="general" aria-controls="settings-tabpanel-general" aria-selected="true" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></svg><span>Geral</span></button>
                 <button type="button" role="tab" class="settings-tab" id="settings-tab-appearance" data-tab="appearance" aria-controls="settings-tabpanel-appearance" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg><span>Aparência</span></button>
+                <button type="button" role="tab" class="settings-tab" id="settings-tab-security" data-tab="security" aria-controls="settings-tabpanel-security" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.7 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.8 7.5-9.5V6L12 3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg><span>Segurança e autenticação</span></button>
                 <button type="button" role="tab" class="settings-tab" id="settings-tab-actual" data-tab="actual" aria-controls="settings-tabpanel-actual" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Actual Budget</span></button>
                 <button type="button" role="tab" class="settings-tab" id="settings-tab-ai" data-tab="ai" aria-controls="settings-tabpanel-ai" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z"/></svg><span>IA</span></button>
                 <button type="button" role="tab" class="settings-tab" id="settings-tab-app" data-tab="app" aria-controls="settings-tabpanel-app" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>App para computador</span></button>
@@ -272,6 +293,151 @@
                     </label>
                   </fieldset>
                   <p class="form-status" id="theme-status" role="status" hidden></p>
+                </section>
+              </div>
+
+              <div class="settings-tabpanel" id="settings-tabpanel-security" role="tabpanel" aria-labelledby="settings-tab-security" tabindex="-1" hidden>
+                <section class="settings-card security-card" id="password-card" aria-labelledby="password-title">
+                  <div class="card-top">
+                    <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16 7 3 3"/><path d="m18.5 4.5 2 2"/></svg></div>
+                    <div class="card-heading">
+                      <h3 id="password-title">Senha</h3>
+                      <p>A senha de acesso ao Finance Chat. Ao trocá-la, as outras sessões abertas (outros navegadores e aparelhos) são encerradas.</p>
+                    </div>
+                  </div>
+                  <form id="password-form" class="stack-form security-form" novalidate>
+                    <label class="field">
+                      <span>Senha atual</span>
+                      <input name="currentPassword" type="password" autocomplete="current-password" maxlength="128" required>
+                    </label>
+                    <div class="field-pair">
+                      <label class="field">
+                        <span>Nova senha</span>
+                        <input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="new-password-hint">
+                        <small class="field-hint" id="new-password-hint">Pelo menos 8 caracteres.</small>
+                      </label>
+                      <label class="field">
+                        <span>Repita a nova senha</span>
+                        <input name="confirmPassword" type="password" autocomplete="new-password" maxlength="128" required>
+                      </label>
+                    </div>
+                    <div class="second-factor" data-second-factor hidden>
+                        <label class="field" data-code-field>
+                          <span>Código do app autenticador</span>
+                          <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="password-code-hint">
+                          <small class="field-hint" id="password-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                        </label>
+                        <label class="field" data-recovery-field hidden>
+                          <span>Código de recuperação</span>
+                          <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                        </label>
+                        <button class="link-button" type="button" data-recovery-toggle>Usar um código de recuperação</button>
+                      </div>
+                    <p class="form-status" id="password-status" role="status" hidden></p>
+                    <div class="form-actions single"><button class="primary-button with-icon" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16 7 3 3"/><path d="m18.5 4.5 2 2"/></svg><span>Alterar senha</span></button></div>
+                  </form>
+                </section>
+
+                <section class="settings-card security-card" id="totp-card" aria-labelledby="totp-title">
+                  <div class="card-top">
+                    <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/><path d="M9.5 9.5 11.2 11.2 14.5 8"/></svg></div>
+                    <div class="card-heading">
+                      <h3 id="totp-title">App autenticador</h3>
+                      <p>Verificação em duas etapas: além da senha, o Finance Chat pede o código de 6 dígitos gerado no seu celular. Funciona com Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Authy e outros.</p>
+                    </div>
+                    <span class="status-badge" id="totp-badge">Desativado</span>
+                  </div>
+
+                  <div class="stack-form security-step" data-step="off">
+                    <p class="form-status" role="status" hidden></p>
+                    <button class="primary-button with-icon" id="totp-start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/><path d="M9.5 9.5 11.2 11.2 14.5 8"/></svg><span>Ativar app autenticador</span></button>
+                  </div>
+
+                  <form class="stack-form security-step" data-step="password" id="totp-password-form" novalidate hidden>
+                    <p class="form-hint">Para começar, confirme a sua senha.</p>
+                    <label class="field">
+                      <span>Senha</span>
+                      <input name="password" type="password" autocomplete="current-password" maxlength="128">
+                    </label>
+                    <p class="form-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                      <button class="primary-button" type="submit">Continuar</button>
+                    </div>
+                  </form>
+
+                  <form class="totp-setup security-step" data-step="scan" id="totp-scan-form" novalidate hidden>
+                    <div class="totp-qr-frame"><img class="totp-qr" id="totp-qr" alt="QR code para adicionar o Finance Chat ao app autenticador" width="200" height="200"></div>
+                    <div class="stack-form">
+                      <ol class="setup-steps">
+                        <li>No app autenticador, adicione uma conta e leia o QR code.</li>
+                        <li>Sem câmera? Escolha digitar a chave e use a chave abaixo (tipo: baseada em tempo).</li>
+                        <li>Digite o código de 6 dígitos que o app mostrar.</li>
+                      </ol>
+                      <div class="field">
+                        <span id="totp-secret-label">Chave para digitar no app</span>
+                        <div class="secret-key">
+                          <code id="totp-secret" aria-labelledby="totp-secret-label"></code>
+                          <button class="ghost-icon" id="totp-copy-secret" type="button" aria-label="Copiar a chave" title="Copiar a chave"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></button>
+                        </div>
+                      </div>
+                      <label class="field">
+                        <span>Código do app</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+                      </label>
+                      <p class="form-status" role="status" hidden></p>
+                      <div class="form-actions">
+                        <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                        <button class="primary-button" type="submit">Ativar</button>
+                      </div>
+                    </div>
+                  </form>
+
+                  <div class="stack-form security-step" data-step="codes" id="totp-codes" hidden>
+                    <p class="form-status success" id="totp-codes-title" tabindex="-1"></p>
+                    <p class="form-hint">Guarde estes códigos de recuperação num lugar seguro (um gerenciador de senhas, por exemplo). Se perder o celular, cada código permite entrar <strong>uma vez</strong> no lugar do código do app. Eles não serão mostrados de novo.</p>
+                    <ul class="recovery-codes" id="recovery-list" aria-label="Códigos de recuperação"></ul>
+                    <p class="form-status" id="recovery-copy-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button with-icon" id="recovery-copy" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg><span>Copiar códigos</span></button>
+                      <button class="secondary-button with-icon" id="recovery-download" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Baixar arquivo .txt</span></button>
+                    </div>
+                    <div class="form-actions single"><button class="primary-button with-icon" id="recovery-done" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span>Pronto, já guardei</span></button></div>
+                  </div>
+
+                  <div class="stack-form security-step" data-step="on" hidden>
+                    <p class="form-status" role="status" hidden></p>
+                    <dl class="connection-grid" id="totp-summary"></dl>
+                    <div class="form-actions">
+                      <button class="secondary-button" id="recovery-regenerate" type="button">Gerar novos códigos</button>
+                      <button class="danger-button" id="totp-disable" type="button">Desativar o app autenticador</button>
+                    </div>
+                  </div>
+
+                  <form class="stack-form security-step" data-step="confirm" id="totp-confirm-form" novalidate hidden>
+                    <p class="form-hint" id="totp-confirm-intro"></p>
+                    <label class="field">
+                      <span>Senha</span>
+                      <input name="password" type="password" autocomplete="current-password" maxlength="128">
+                    </label>
+                    <div class="second-factor" data-second-factor hidden>
+                        <label class="field" data-code-field>
+                          <span>Código do app autenticador</span>
+                          <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="totp-confirm-code-hint">
+                          <small class="field-hint" id="totp-confirm-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                        </label>
+                        <label class="field" data-recovery-field hidden>
+                          <span>Código de recuperação</span>
+                          <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                        </label>
+                        <button class="link-button" type="button" data-recovery-toggle>Usar um código de recuperação</button>
+                      </div>
+                    <p class="form-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                      <button class="primary-button" type="submit" id="totp-confirm-submit">Confirmar</button>
+                    </div>
+                  </form>
                 </section>
               </div>
 
