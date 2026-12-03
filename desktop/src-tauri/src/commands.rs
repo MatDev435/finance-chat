@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::settings::{self, Settings, SHORTCUTS};
@@ -39,10 +39,44 @@ pub fn open_main(app: AppHandle, account_id: Option<String>) {
     }
 }
 
+/// The app settings are in the site: main window, Settings → App para computador.
 #[tauri::command]
 pub fn open_settings(app: AppHandle) {
     windows::hide_quick(&app);
-    windows::show_settings(&app);
+    windows::open_app_settings(&app);
+}
+
+/// Whether the tray asked for the settings since the site last checked (read once).
+#[tauri::command]
+pub fn take_settings_request(app: AppHandle) -> bool {
+    app.state::<AppState>().take_settings_request()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferencesInput {
+    shortcut: String,
+    sounds: bool,
+    autostart: bool,
+}
+
+/// Settings tab of the site: shortcut, sounds and autostart. The server address is not
+/// among them: it only changes on the bundled connection page (change_server), so a
+/// compromised page can never point the app (and its microphone) somewhere else.
+#[tauri::command]
+pub fn save_preferences(app: AppHandle, input: PreferencesInput) -> Result<SaveResult, String> {
+    let current = app.state::<AppState>().settings.lock().map(|settings| settings.clone()).unwrap_or_default();
+    let next = Settings { server_url: current.server_url.clone(), shortcut: input.shortcut, sounds: input.sounds };
+    apply_settings(&app, current, next, input.autostart)
+}
+
+/// "Trocar o endereço" in the site: the main window goes back to the bundled connection page.
+#[tauri::command]
+pub fn change_server(window: WebviewWindow) -> Result<(), String> {
+    if window.label() != windows::MAIN {
+        return Err("Troque o endereço pela janela principal.".into());
+    }
+    window.navigate(windows::bundled_url("index.html?change=1")).map_err(|_| "Não foi possível abrir a tela de conexão.".to_string())
 }
 
 /// Sign-in by the browser (passkeys and password managers work there, not in the app window):
@@ -217,23 +251,29 @@ pub struct SaveResult {
 #[tauri::command]
 pub fn save_settings(app: AppHandle, input: SettingsInput) -> Result<SaveResult, String> {
     let server_url = settings::normalize_server_url(&input.server_url)?;
-    if !SHORTCUTS.contains(&input.shortcut.as_str()) {
+    let previous = app.state::<AppState>().settings.lock().map(|settings| settings.clone()).unwrap_or_default();
+    let next = Settings { server_url: Some(server_url), shortcut: input.shortcut, sounds: input.sounds };
+    apply_settings(&app, previous, next, input.autostart)
+}
+
+/// Saves and applies the settings: shortcut, autostart and, when the server changed, a restart
+/// (the new site needs its permissions).
+fn apply_settings(app: &AppHandle, previous: Settings, next: Settings, autostart_enabled: bool) -> Result<SaveResult, String> {
+    if !SHORTCUTS.contains(&next.shortcut.as_str()) {
         return Err("Escolha um dos atalhos da lista.".into());
     }
     let state = app.state::<AppState>();
-    let previous = state.settings.lock().map(|settings| settings.clone()).unwrap_or_default();
-    let next = Settings { server_url: Some(server_url), shortcut: input.shortcut, sounds: input.sounds };
-    settings::save(&app, &next)?;
+    settings::save(app, &next)?;
     if let Ok(mut current) = state.settings.lock() {
         *current = next.clone();
     }
     let autostart = app.autolaunch();
-    let result = if input.autostart { autostart.enable() } else { autostart.disable() };
+    let result = if autostart_enabled { autostart.enable() } else { autostart.disable() };
     if result.is_err() {
         return Err("As configurações foram salvas, mas não foi possível alterar o início automático.".into());
     }
     if next.shortcut != previous.shortcut {
-        shortcut::apply(&app);
+        shortcut::apply(app);
     }
     let restarting = next.server_url != previous.server_url;
     if restarting {

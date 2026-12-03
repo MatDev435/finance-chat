@@ -1,6 +1,7 @@
-//! The three windows: the main chat, the quick entry window (frameless, always on top,
-//! summoned by the global shortcut) and the app settings. Main and quick start on a
-//! bundled loader page that checks the server and then opens the Finance Chat site.
+//! The two windows: the main chat and the quick entry window (frameless, always on top,
+//! summoned by the global shortcut). Both start on a bundled loader page that checks the
+//! server and then opens the Finance Chat site. The app settings live in the site
+//! (Settings → App para computador), inside the main window.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -8,13 +9,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
 
 use crate::AppState;
 
 pub const MAIN: &str = "main";
 pub const QUICK: &str = "quick";
-pub const SETTINGS: &str = "settings";
 
 pub const QUICK_WIDTH: f64 = 640.0;
 pub const QUICK_MIN_HEIGHT: f64 = 120.0;
@@ -56,13 +56,13 @@ pub fn create_quick(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .build()
 }
 
-fn create_settings(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
-        .title("Configurações do app — Finance Chat")
-        .inner_size(600.0, 760.0)
-        .min_inner_size(420.0, 480.0)
-        .center()
-        .build()
+/// Address of a bundled page (the scheme Tauri serves them with on each system).
+pub fn bundled_url(path: &str) -> Url {
+    #[cfg(windows)]
+    const BASE: &str = "http://tauri.localhost/";
+    #[cfg(not(windows))]
+    const BASE: &str = "tauri://localhost/";
+    Url::parse(BASE).and_then(|base| base.join(path)).expect("bundled page address")
 }
 
 fn reveal(window: &WebviewWindow) {
@@ -77,10 +77,12 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-pub fn show_settings(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(SETTINGS).or_else(|| create_settings(app).ok()) {
-        reveal(&window);
-    }
+/// Shows the main window on the site's settings, App tab. A site still loading (or on the
+/// sign-in screen) reads the request when it gets there (take_settings_request).
+pub fn open_app_settings(app: &AppHandle) {
+    app.state::<AppState>().request_settings();
+    show_main(app);
+    let _ = app.emit_to(MAIN, "desktop://open-settings", json!({ "tab": "app" }));
 }
 
 /// Shows the quick window and tells the page why ("text": a tap, "voice": a hold).

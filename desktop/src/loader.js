@@ -1,7 +1,8 @@
 /**
  * Loader of the main and quick windows: checks that the configured Finance Chat
  * answers, then opens it. Before the first setup (main window) it asks for the
- * address. Every state is announced through a role="status" line.
+ * address; "Trocar o endereço" in the site's App tab comes back here with
+ * ?change=1. Every state is announced through a role="status" line.
  */
 import { announce, invoke, listen } from './bridge.js';
 
@@ -36,10 +37,17 @@ function showSetup(prefill = '') {
   status.hidden = true;
   errorActions.hidden = true;
   setup.hidden = false;
+  // With an address already saved, the change can be given up (back to the site).
+  document.getElementById('cancel-change').hidden = !prefill;
   const input = document.getElementById('server-url');
   input.value = prefill;
   input.focus();
 }
+
+document.getElementById('cancel-change')?.addEventListener('click', () => {
+  setup.hidden = true;
+  connect();
+});
 
 document.getElementById('retry').addEventListener('click', connect);
 document.getElementById('change').addEventListener('click', async () => {
@@ -61,6 +69,13 @@ setup?.addEventListener('submit', async (event) => {
   try {
     const origin = await invoke('check_server', { url: input.value });
     const current = await invoke('get_settings');
+    if (origin === current.serverUrl) {
+      // Same address: nothing to save, back to the site.
+      setup.hidden = true;
+      button.disabled = false;
+      connect();
+      return;
+    }
     announce(setupStatus, 'Conectado! O app vai reiniciar para abrir o Finance Chat.', 'ok');
     await invoke('save_settings', {
       input: { serverUrl: origin, shortcut: current.shortcut, sounds: current.sounds, autostart: current.autostart },
@@ -76,4 +91,9 @@ setup?.addEventListener('submit', async (event) => {
 // The quick window retries each time it is shown while the server was unreachable.
 if (windowName === 'quick') listen('quick://shown', () => { if (!errorActions.hidden) connect(); });
 
-connect();
+const changing = windowName === 'main' && new URLSearchParams(window.location.search).has('change');
+if (changing) {
+  invoke('loader_target', { window: windowName }).then((target) => showSetup(target.serverUrl || ''), () => showSetup());
+} else {
+  connect();
+}

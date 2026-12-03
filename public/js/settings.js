@@ -2,6 +2,7 @@ import { api } from './api.js';
 import { createAiSettings } from './ai-settings.js';
 import { createAppearance } from './appearance.js';
 import { createDesktopCard } from './desktop-card.js';
+import { createDesktopSettings } from './desktop-settings.js';
 import { createSecuritySettings } from './security-settings.js';
 import { createTabs } from './tabs.js';
 
@@ -69,6 +70,7 @@ export function createSettings({ panel, onDefaultSaved, onThemeSaved, onAiChange
 
   const aiSettings = createAiSettings({ section: panel.querySelector('#ai-settings'), onChange: onAiChange });
   const desktopCard = createDesktopCard(panel.querySelector('#desktop-card'));
+  const desktopSettings = createDesktopSettings(panel.querySelector('#desktop-app-card'));
   const appearance = createAppearance({ section: panel.querySelector('#theme-settings'), onSaved: onThemeSaved });
   let currentUser = null;
   const security = createSecuritySettings({ panel: panel.querySelector('#settings-tabpanel-security'), getUser: () => currentUser });
@@ -99,6 +101,7 @@ export function createSettings({ panel, onDefaultSaved, onThemeSaved, onAiChange
       appearance.open(me.settings.theme);
       security.open();
       aiSettings.open();
+      desktopSettings.open();
       desktopCard.open();
 
       const user = panel.querySelector('#session-user');

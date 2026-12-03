@@ -33,6 +33,7 @@ pub struct AppState {
     shortcut_paused: AtomicBool,
     quick_ready: AtomicBool,
     has_tray: AtomicBool,
+    settings_requested: AtomicBool,
 }
 
 impl AppState {
@@ -55,6 +56,16 @@ impl AppState {
     /// Without a tray icon, closing the main window quits (the app would be unreachable otherwise).
     pub fn has_tray(&self) -> bool {
         self.has_tray.load(Ordering::SeqCst)
+    }
+
+    /// "Configurações do app…" in the tray: the site opens its settings on the App tab when it can
+    /// (right away if it is loaded, or after the sign-in). Read once.
+    pub fn request_settings(&self) {
+        self.settings_requested.store(true, Ordering::SeqCst);
+    }
+
+    pub fn take_settings_request(&self) -> bool {
+        self.settings_requested.swap(false, Ordering::SeqCst)
     }
 
     /// Voice capture or transcription in progress (the quick window must stay open).
@@ -120,6 +131,9 @@ pub fn run() {
             commands::voice_toggle,
             commands::open_browser_login,
             commands::desktop_info,
+            commands::take_settings_request,
+            commands::save_preferences,
+            commands::change_server,
             commands::loader_target,
             commands::check_server,
             commands::get_settings,

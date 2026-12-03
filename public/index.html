@@ -694,6 +694,39 @@
               </div>
 
               <div class="settings-tabpanel" id="settings-tabpanel-app" role="tabpanel" aria-labelledby="settings-tab-app" tabindex="-1" hidden>
+                <section class="settings-card security-card" id="desktop-app-card" aria-labelledby="desktop-app-title" hidden>
+                  <div class="card-top">
+                    <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></svg></div>
+                    <div class="card-heading">
+                      <h3 id="desktop-app-title">Este app</h3>
+                      <p id="desktop-app-intro">Configurações do app para computador neste aparelho.</p>
+                    </div>
+                  </div>
+                  <form id="desktop-app-form" class="stack-form security-form" novalidate>
+                    <div class="field">
+                      <label for="desktop-server">Endereço do Finance Chat</label>
+                      <input id="desktop-server" readonly aria-describedby="desktop-server-hint">
+                      <small class="field-hint" id="desktop-server-hint">Para trocar, o app volta para a tela de conexão e reinicia com o novo endereço.</small>
+                    </div>
+                    <div class="form-actions single"><button class="secondary-button" id="desktop-change-server" type="button">Trocar o endereço</button></div>
+                    <label class="field">
+                      <span>Atalho do registro rápido</span>
+                      <select name="shortcut" aria-describedby="desktop-shortcut-hint"></select>
+                      <small class="field-hint" id="desktop-shortcut-hint">Toque no atalho para digitar. Segure enquanto fala para ditar e solte para transcrever.</small>
+                    </label>
+                    <p class="form-status error" id="desktop-shortcut-error" role="alert" hidden></p>
+                    <label class="switch switch-row">
+                      <span>Tocar um som quando a gravação começar e terminar</span>
+                      <input type="checkbox" role="switch" name="sounds">
+                    </label>
+                    <label class="switch switch-row">
+                      <span>Abrir o Finance Chat com o sistema (fica na bandeja)</span>
+                      <input type="checkbox" role="switch" name="autostart">
+                    </label>
+                    <p class="form-status" id="desktop-app-status" role="status" hidden></p>
+                    <div class="form-actions single"><button class="primary-button" type="submit">Salvar</button></div>
+                  </form>
+                </section>
                 <section class="settings-card wide-card desktop-card" id="desktop-card" aria-labelledby="desktop-title">
                   <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
                   <div class="card-main">

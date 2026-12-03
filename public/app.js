@@ -1,7 +1,7 @@
 import { api, onSessionExpired } from './js/api.js';
 import { createChatView, formatTime, setPreviewStatus } from './js/chat-view.js';
 import { browserStorage, createHistory, historyPrefix } from './js/history.js';
-import { isDesktop, listen } from './js/desktop-bridge.js';
+import { invoke, isDesktop, listen } from './js/desktop-bridge.js';
 import { clearHandoff, createBrowserLogin, createHandoffApproval, pendingHandoff } from './js/handoff.js';
 import { entrySummary, initials, reconcileSelection, resolveInitialAccount, sidebarMotion, viewFor } from './js/navigation.js';
 import { createSettings } from './js/settings.js';
@@ -506,6 +506,10 @@ async function enterWorkspace(me) {
   $('#empty-chat-text').textContent = 'Cada conta do Actual Budget tem a sua conversa. As movimentações enviadas em uma conversa são registradas somente naquela conta.';
   renderView();
   await loadAccounts({ initial: true });
+  // Desktop app: "Configurações do app…" in the tray before the site was ready (or before the sign-in).
+  if (isDesktop() && state.me === me) {
+    invoke('take_settings_request').then((requested) => { if (requested) openSettings({ tab: 'app' }); }, () => {});
+  }
 }
 
 /* ---------- Workspace: views and navigation ---------- */
@@ -615,6 +619,14 @@ window.addEventListener('storage', (event) => {
 });
 window.addEventListener('focus', refreshFromHistory);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshFromHistory(); });
+// Desktop app: "Configurações do app…" in the tray opens the settings on the App tab. Without a
+// session the request waits (enterWorkspace reads it after the sign-in).
+listen('desktop://open-settings', () => {
+  if (app.dataset.screen !== 'workspace' || !state.me) return;
+  invoke('take_settings_request').catch(() => {});
+  openSettings({ tab: 'app' });
+});
+
 // Desktop app: "Abrir na conversa" from the quick window opens that account's chat here.
 listen('desktop://open-account', (payload) => {
   const accountId = payload?.accountId;
