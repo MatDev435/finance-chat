@@ -118,6 +118,7 @@ pub fn run() {
             commands::open_main,
             commands::open_settings,
             commands::voice_toggle,
+            commands::open_browser_login,
             commands::desktop_info,
             commands::loader_target,
             commands::check_server,

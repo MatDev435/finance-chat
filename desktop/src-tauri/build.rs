@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "open_main",
     "open_settings",
     "voice_toggle",
+    "open_browser_login",
     "desktop_info",
     "loader_target",
     "check_server",

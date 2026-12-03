@@ -45,6 +45,54 @@ pub fn open_settings(app: AppHandle) {
     windows::show_settings(&app);
 }
 
+/// Sign-in by the browser (passkeys and password managers work there, not in the app window):
+/// opens the authorization page of the configured server in the system browser. The site only
+/// passes the id of its request; the address is always built from the configured origin.
+#[tauri::command]
+pub fn open_browser_login(app: AppHandle, id: String) -> Result<(), String> {
+    let valid = !id.is_empty() && id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+    if !valid {
+        return Err("Pedido de entrada inválido.".into());
+    }
+    let origin = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .ok()
+        .and_then(|settings| settings.server_url.clone())
+        .ok_or_else(|| "Configure o endereço do Finance Chat primeiro.".to_string())?;
+    open_in_system_browser(&format!("{origin}/?handoff={id}"))
+}
+
+/// Opens `url` in the default browser with the system's own opener. No shell is involved:
+/// the address goes as a single argument.
+fn open_in_system_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("rundll32");
+        command.args(["url.dll,FileProtocolHandler", url]);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg(url);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    let mut child = command.spawn().map_err(|_| "Não foi possível abrir o navegador.".to_string())?;
+    // The opener exits right away; waiting in the background avoids a zombie process on Linux.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 /// Microphone button of the quick window: start listening, or stop and transcribe.
 #[tauri::command]
 pub fn voice_toggle(app: AppHandle) {

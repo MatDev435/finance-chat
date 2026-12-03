@@ -1,6 +1,7 @@
 # The Finance Chat site (a remote origin, configured at runtime) may only use these commands:
 # show/hide/resize the quick window, open the main or settings window, start or stop voice
-# capture and read a summary of the app settings. It can never change settings or download files.
+# capture, open its own sign-in page in the system browser and read a summary of the app
+# settings. It can never change settings or download files.
 [[set]]
 identifier = "site"
 description = "Commands the Finance Chat site may call from the main and quick windows."
@@ -11,6 +12,7 @@ permissions = [
   "allow-open-main",
   "allow-open-settings",
   "allow-voice-toggle",
+  "allow-open-browser-login",
   "allow-desktop-info",
 ]
 

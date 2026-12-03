@@ -1,7 +1,8 @@
 import { api, onSessionExpired } from './js/api.js';
 import { createChatView, formatTime, setPreviewStatus } from './js/chat-view.js';
 import { browserStorage, createHistory, historyPrefix } from './js/history.js';
-import { listen } from './js/desktop-bridge.js';
+import { isDesktop, listen } from './js/desktop-bridge.js';
+import { clearHandoff, createBrowserLogin, createHandoffApproval, pendingHandoff } from './js/handoff.js';
 import { entrySummary, initials, reconcileSelection, resolveInitialAccount, sidebarMotion, viewFor } from './js/navigation.js';
 import { createSettings } from './js/settings.js';
 import { createSetup } from './js/setup.js';
@@ -71,12 +72,24 @@ let authMode = 'login';
 
 /** "Entrar com passkey": the server address supports passkeys (domain with HTTPS) and so does this page. */
 let passkeyLogin = false;
+/** Request of the desktop app to authorize in this browser (opened from its "Entrar pelo navegador"). */
+let handoffId = pendingHandoff();
+const browserLogin = createBrowserLogin({ card: $('[data-screen-name="auth"] .auth-card'), onSignedIn: () => boot() });
+const handoffApproval = createHandoffApproval({
+  screen: $('[data-screen-name="handoff"]'),
+  onContinue: () => {
+    handoffId = null;
+    clearHandoff();
+    boot();
+  },
+});
 
 function setAuthMode(mode) {
   authMode = mode;
   showMfaStep(false);
   $('#passkey-login').hidden = mode !== 'login' || !passkeyLogin;
   $('#passkey-login-error').hidden = true;
+  browserLogin.reset(mode === 'login');
   for (const tab of document.querySelectorAll('.segmented [data-mode]')) tab.setAttribute('aria-selected', String(tab.dataset.mode === mode));
   $('#auth-submit').textContent = mode === 'register' ? 'Criar conta' : 'Entrar';
   authForm.elements.password.autocomplete = mode === 'register' ? 'new-password' : 'current-password';
@@ -91,6 +104,7 @@ async function showAuth(message = '') {
   $('#tab-register').hidden = !options.signupOpen;
   $('#signup-closed').hidden = options.signupOpen;
   passkeyLogin = Boolean(options.passkeys) && !passkeyBlocker();
+  $('#handoff-login-notice').hidden = !handoffId;
   setAuthMode(options.firstUser ? 'register' : 'login');
   if (message) {
     $('#auth-error').textContent = message;
@@ -167,6 +181,7 @@ function showMfaStep(visible, methods = {}) {
   authForm.hidden = visible;
   $('.auth-card .segmented').hidden = visible;
   $('#passkey-login').hidden = visible || authMode !== 'login' || !passkeyLogin;
+  $('#browser-login').hidden = visible || authMode !== 'login' || !isDesktop();
   $('#mfa-passkey').hidden = !methods.passkey || Boolean(passkeyBlocker());
   $('#mfa-error').hidden = true;
   mfaForm.reset();
@@ -980,6 +995,11 @@ async function boot() {
     state.me = me;
     // The theme saved for the account wins over this browser's copy (another device may have changed it).
     window.FinanceChatTheme?.set(me.settings.theme);
+    if (handoffId) {
+      showScreen('handoff');
+      await handoffApproval.open(handoffId, me.user);
+      return;
+    }
     if (!me.connection.configured) {
       openSetup();
       return;

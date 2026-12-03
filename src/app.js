@@ -13,6 +13,7 @@ import { contentDisposition, createDesktopDownloads } from './desktop-downloads.
 import { createVoiceTranscription, readAudio } from './voice-transcription.js';
 import { currentLocalDate } from './transaction-mapping.js';
 import { createUndoStore } from './undo.js';
+import { createHandoffs } from './handoff.js';
 import { createMfaTickets } from './mfa.js';
 import { relyingParty } from './passkeys.js';
 import { groupSecret, otpauthUri, qrDataUri } from './totp.js';
@@ -118,6 +119,7 @@ function positiveInt(value, max, field) {
 
 export function createApp({
   config, auth, store, aiStore, mfa, passkeys, openai, actual, pending, undo = createUndoStore(), conversations = createConversationStore(),
+  handoffs = createHandoffs(),
   search, summary, desktopDownloads, publicDir, log = console,
 }) {
   const mfaTickets = createMfaTickets(config.appSecret);
@@ -454,6 +456,27 @@ export function createApp({
       },
     },
 
+    /** Desktop app: starts a sign-in through the system browser (src/handoff.js). */
+    'POST /api/auth/handoff/start': {
+      public: true,
+      handler(ctx) {
+        enforce(limiters.passkeyPrompt, `ip:${ctx.ip}`);
+        limiters.passkeyPrompt.hit(`ip:${ctx.ip}`);
+        return sendJson(ctx.response, 200, { ok: true, ...handoffs.start({ ip: ctx.ip }) });
+      },
+    },
+
+    /** Desktop app: result of the request; once authorized in the browser, the app gets its own session. */
+    'POST /api/auth/handoff/poll': {
+      public: true,
+      handler(ctx) {
+        const result = handoffs.poll(ctx.body.pollToken);
+        if (result.status !== 'approved') return sendJson(ctx.response, 200, { ok: true, ...result });
+        setSessionCookies(ctx, auth.createSession(result.userId));
+        return sendJson(ctx.response, 200, { ok: true, status: 'approved', user: auth.getUser(result.userId) });
+      },
+    },
+
     'POST /api/auth/refresh': {
       public: true,
       handler(ctx) {
@@ -472,6 +495,29 @@ export function createApp({
       handler(ctx) {
         auth.logout({ accessToken: ctx.cookies[ACCESS_COOKIE], refreshToken: ctx.cookies[REFRESH_COOKIE] });
         clearSessionCookies(ctx);
+        return sendJson(ctx.response, 200, { ok: true });
+      },
+    },
+
+    /** Browser: the request of the desktop app about to be authorized (code to compare, same network or not). */
+    'POST /api/handoff/view': {
+      handler(ctx) {
+        const view = handoffs.view(ctx.body.id, { ip: ctx.ip });
+        if (!view) throw new HttpError(404, 'HANDOFF_NOT_FOUND', 'Este pedido de entrada expirou ou já foi usado. No app, clique em “Entrar pelo navegador” de novo.');
+        return sendJson(ctx.response, 200, { ok: true, ...view });
+      },
+    },
+
+    'POST /api/handoff/approve': {
+      handler(ctx) {
+        if (!handoffs.approve(ctx.body.id, ctx.user.id)) throw new HttpError(404, 'HANDOFF_NOT_FOUND', 'Este pedido de entrada expirou ou já foi usado. No app, clique em “Entrar pelo navegador” de novo.');
+        return sendJson(ctx.response, 200, { ok: true });
+      },
+    },
+
+    'POST /api/handoff/deny': {
+      handler(ctx) {
+        handoffs.deny(ctx.body.id);
         return sendJson(ctx.response, 200, { ok: true });
       },
     },

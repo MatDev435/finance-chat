@@ -52,6 +52,7 @@
           </label>
           <p class="form-hint" id="auth-hint" hidden>Use de 3 a 32 caracteres (letras sem acento, números, ponto, hífen ou sublinhado) e uma senha com pelo menos 8 caracteres.</p>
           <p class="form-notice" id="signup-closed" hidden>Novos cadastros estão desativados neste servidor.</p>
+          <p class="form-status info" id="handoff-login-notice" hidden>Entre para autorizar o app para computador.</p>
           <p class="form-error" id="auth-error" role="alert" hidden></p>
           <button class="primary-button" id="auth-submit" type="submit">Entrar</button>
         </form>
@@ -59,6 +60,31 @@
           <span class="auth-divider">ou</span>
           <button class="secondary-button with-icon" id="passkey-login-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Entrar com passkey</span></button>
           <p class="form-error" id="passkey-login-error" role="alert" hidden></p>
+        </div>
+        <div class="auth-alt" id="browser-login" hidden>
+          <span class="auth-divider">ou</span>
+          <button class="secondary-button with-icon" id="browser-login-button" type="button" aria-describedby="browser-login-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z"/></svg><span>Entrar pelo navegador</span></button>
+          <p class="form-hint" id="browser-login-hint">Para entrar com passkey ou com o gerenciador de senhas do navegador.</p>
+          <p class="form-error" id="browser-login-error" role="alert" hidden></p>
+        </div>
+        <div class="stack-form" id="handoff-wait" hidden>
+          <div class="panel-heading">
+            <h2 id="handoff-wait-title" tabindex="-1">Continue no navegador</h2>
+            <p>O Finance Chat foi aberto no seu navegador. Entre por lá e autorize este app. O navegador mostra este mesmo código:</p>
+          </div>
+          <p class="handoff-code" id="handoff-wait-code"></p>
+          <p class="form-status info" id="handoff-wait-status" role="status">Aguardando a autorização no navegador...</p>
+          <div class="field" id="handoff-wait-link" hidden>
+            <span id="handoff-link-label">O navegador não abriu? Copie este endereço e abra nele:</span>
+            <div class="secret-key">
+              <code id="handoff-link" aria-labelledby="handoff-link-label"></code>
+              <button class="ghost-icon" id="handoff-copy" type="button" aria-label="Copiar o endereço" title="Copiar o endereço"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></button>
+            </div>
+          </div>
+          <div class="form-footer">
+            <button class="link-button" id="handoff-reopen" type="button">Abrir o navegador de novo</button>
+            <button class="link-button" id="handoff-cancel" type="button">Cancelar</button>
+          </div>
         </div>
         <form id="mfa-form" class="stack-form" novalidate hidden aria-labelledby="mfa-title">
           <div class="panel-heading">
@@ -81,6 +107,38 @@
             <button class="link-button" id="mfa-cancel" type="button">Voltar</button>
           </div>
         </form>
+      </div>
+    </section>
+
+    <section class="screen auth-screen handoff-screen" data-screen-name="handoff" hidden>
+      <div class="panel-card auth-card" id="handoff-card">
+        <div class="stack-form" id="handoff-ask">
+          <div class="card-top">
+            <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.7 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.8 7.5-9.5V6L12 3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg></div>
+            <div class="card-heading">
+              <h2 id="handoff-title" tabindex="-1">Autorizar o app para computador</h2>
+              <p id="handoff-intro"></p>
+            </div>
+          </div>
+          <div class="field">
+            <span id="handoff-code-label">Código mostrado no app</span>
+            <p class="handoff-code" id="handoff-code" aria-labelledby="handoff-code-label"></p>
+          </div>
+          <p class="form-hint">Só autorize se o mesmo código aparece agora no app do Finance Chat e se foi você quem clicou em “Entrar pelo navegador”.</p>
+          <p class="form-notice" id="handoff-network" hidden>Este pedido veio de outra rede, diferente da deste navegador. Se você não está usando o app agora, recuse.</p>
+          <p class="form-status" id="handoff-status" role="status" hidden></p>
+          <div class="form-actions">
+            <button class="secondary-button" id="handoff-deny" type="button">Recusar</button>
+            <button class="primary-button" id="handoff-approve" type="button">Autorizar</button>
+          </div>
+        </div>
+        <div class="stack-form" id="handoff-done" hidden>
+          <div class="panel-heading">
+            <h2 id="handoff-done-title" tabindex="-1"></h2>
+            <p id="handoff-done-text"></p>
+          </div>
+          <button class="primary-button" id="handoff-continue" type="button">Continuar no navegador</button>
+        </div>
       </div>
     </section>
 
