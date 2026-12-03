@@ -55,6 +55,11 @@
           <p class="form-error" id="auth-error" role="alert" hidden></p>
           <button class="primary-button" id="auth-submit" type="submit">Entrar</button>
         </form>
+        <div class="auth-alt" id="passkey-login" hidden>
+          <span class="auth-divider">ou</span>
+          <button class="secondary-button with-icon" id="passkey-login-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Entrar com passkey</span></button>
+          <p class="form-error" id="passkey-login-error" role="alert" hidden></p>
+        </div>
         <form id="mfa-form" class="stack-form" novalidate hidden aria-labelledby="mfa-title">
           <div class="panel-heading">
             <h2 id="mfa-title" tabindex="-1">Verificação em duas etapas</h2>
@@ -70,6 +75,7 @@
           </label>
           <p class="form-error" id="mfa-error" role="alert" hidden></p>
           <button class="primary-button" id="mfa-submit" type="submit">Verificar</button>
+          <button class="secondary-button with-icon" id="mfa-passkey" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Usar uma passkey</span></button>
           <div class="form-footer">
             <button class="link-button" id="mfa-switch" type="button">Usar um código de recuperação</button>
             <button class="link-button" id="mfa-cancel" type="button">Voltar</button>
@@ -322,17 +328,22 @@
                       </label>
                     </div>
                     <div class="second-factor" data-second-factor hidden>
-                        <label class="field" data-code-field>
-                          <span>Código do app autenticador</span>
-                          <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="password-code-hint">
-                          <small class="field-hint" id="password-code-hint">Os 6 dígitos que aparecem agora no app.</small>
-                        </label>
-                        <label class="field" data-recovery-field hidden>
-                          <span>Código de recuperação</span>
-                          <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
-                        </label>
-                        <button class="link-button" type="button" data-recovery-toggle>Usar um código de recuperação</button>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="password-code-hint">
+                        <small class="field-hint" id="password-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
                       </div>
+                    </div>
                     <p class="form-status" id="password-status" role="status" hidden></p>
                     <div class="form-actions single"><button class="primary-button with-icon" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16 7 3 3"/><path d="m18.5 4.5 2 2"/></svg><span>Alterar senha</span></button></div>
                   </form>
@@ -359,6 +370,23 @@
                       <span>Senha</span>
                       <input name="password" type="password" autocomplete="current-password" maxlength="128">
                     </label>
+                    <div class="second-factor" data-second-factor hidden>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="totp-start-code-hint">
+                        <small class="field-hint" id="totp-start-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
+                      </div>
+                    </div>
                     <p class="form-status" role="status" hidden></p>
                     <div class="form-actions">
                       <button class="secondary-button" type="button" data-cancel>Cancelar</button>
@@ -421,21 +449,108 @@
                       <input name="password" type="password" autocomplete="current-password" maxlength="128">
                     </label>
                     <div class="second-factor" data-second-factor hidden>
-                        <label class="field" data-code-field>
-                          <span>Código do app autenticador</span>
-                          <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="totp-confirm-code-hint">
-                          <small class="field-hint" id="totp-confirm-code-hint">Os 6 dígitos que aparecem agora no app.</small>
-                        </label>
-                        <label class="field" data-recovery-field hidden>
-                          <span>Código de recuperação</span>
-                          <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
-                        </label>
-                        <button class="link-button" type="button" data-recovery-toggle>Usar um código de recuperação</button>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="totp-confirm-code-hint">
+                        <small class="field-hint" id="totp-confirm-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
                       </div>
+                    </div>
                     <p class="form-status" role="status" hidden></p>
                     <div class="form-actions">
                       <button class="secondary-button" type="button" data-cancel>Cancelar</button>
                       <button class="primary-button" type="submit" id="totp-confirm-submit">Confirmar</button>
+                    </div>
+                  </form>
+                </section>
+
+                <section class="settings-card security-card" id="passkey-card" aria-labelledby="passkey-title">
+                  <div class="card-top">
+                    <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg></div>
+                    <div class="card-heading">
+                      <h3 id="passkey-title">Passkeys</h3>
+                      <p>Entre com a digital, o rosto ou o PIN do aparelho, sem digitar usuário nem senha. A passkey fica no celular, no computador ou no gerenciador de senhas (iCloud, Google, Windows Hello, 1Password, Bitwarden...) e só funciona neste site.</p>
+                    </div>
+                    <span class="status-badge" id="passkey-badge">Nenhuma</span>
+                  </div>
+                  <p class="form-notice" id="passkey-unavailable" hidden></p>
+                  <ul class="passkey-list" id="passkey-list" aria-label="Passkeys cadastradas" hidden></ul>
+
+                  <div class="stack-form security-step" data-step="idle">
+                    <p class="form-status" role="status" hidden></p>
+                    <button class="primary-button with-icon" id="passkey-add" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Adicionar passkey</span></button>
+                  </div>
+
+                  <form class="stack-form security-step" data-step="add" id="passkey-add-form" novalidate hidden>
+                    <label class="field">
+                      <span>Nome da passkey</span>
+                      <input name="name" maxlength="60" autocomplete="off" placeholder="Ex.: iPhone, 1Password, notebook" aria-describedby="passkey-name-hint">
+                      <small class="field-hint" id="passkey-name-hint">Opcional. Ajuda a reconhecer a passkey na lista.</small>
+                    </label>
+                    <label class="field">
+                      <span>Senha</span>
+                      <input name="password" type="password" autocomplete="current-password" maxlength="128">
+                    </label>
+                    <div class="second-factor" data-second-factor hidden>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="passkey-add-code-hint">
+                        <small class="field-hint" id="passkey-add-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
+                      </div>
+                    </div>
+                    <p class="form-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                      <button class="primary-button" type="submit">Criar passkey</button>
+                    </div>
+                  </form>
+
+                  <form class="stack-form security-step" data-step="remove" id="passkey-remove-form" novalidate hidden>
+                    <p class="form-hint" id="passkey-remove-intro"></p>
+                    <label class="field">
+                      <span>Senha</span>
+                      <input name="password" type="password" autocomplete="current-password" maxlength="128">
+                    </label>
+                    <div class="second-factor" data-second-factor hidden>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="passkey-remove-code-hint">
+                        <small class="field-hint" id="passkey-remove-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
+                      </div>
+                    </div>
+                    <p class="form-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                      <button class="danger-button" type="submit">Remover passkey</button>
                     </div>
                   </form>
                 </section>

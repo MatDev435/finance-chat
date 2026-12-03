@@ -6,6 +6,7 @@ import { entrySummary, initials, reconcileSelection, resolveInitialAccount, side
 import { createSettings } from './js/settings.js';
 import { createSetup } from './js/setup.js';
 import { createVoiceInput } from './js/voice.js';
+import { answerPasskeyPrompt, passkeyBlocker } from './js/webauthn.js';
 import { PREVIEW_TEXT, batchData, batchText, previewData, searchBubbleText, summaryBubbleText } from './js/entry-data.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -68,9 +69,14 @@ function resetSession() {
 const authForm = $('#auth-form');
 let authMode = 'login';
 
+/** "Entrar com passkey": the server address supports passkeys (domain with HTTPS) and so does this page. */
+let passkeyLogin = false;
+
 function setAuthMode(mode) {
   authMode = mode;
   showMfaStep(false);
+  $('#passkey-login').hidden = mode !== 'login' || !passkeyLogin;
+  $('#passkey-login-error').hidden = true;
   for (const tab of document.querySelectorAll('.segmented [data-mode]')) tab.setAttribute('aria-selected', String(tab.dataset.mode === mode));
   $('#auth-submit').textContent = mode === 'register' ? 'Criar conta' : 'Entrar';
   authForm.elements.password.autocomplete = mode === 'register' ? 'new-password' : 'current-password';
@@ -84,6 +90,7 @@ async function showAuth(message = '') {
   try { options = await api('GET', '/api/auth/options'); } catch { /* keep defaults */ }
   $('#tab-register').hidden = !options.signupOpen;
   $('#signup-closed').hidden = options.signupOpen;
+  passkeyLogin = Boolean(options.passkeys) && !passkeyBlocker();
   setAuthMode(options.firstUser ? 'register' : 'login');
   if (message) {
     $('#auth-error').textContent = message;
@@ -119,7 +126,26 @@ authForm.addEventListener('submit', async (event) => {
   }
 });
 
-/* Second step of the login (authenticator app active): a code from the app or a recovery code. */
+$('#passkey-login-button').addEventListener('click', async () => {
+  const button = $('#passkey-login-button');
+  const error = $('#passkey-login-error');
+  button.disabled = true;
+  error.hidden = true;
+  $('#auth-error').hidden = true;
+  try {
+    const answer = await answerPasskeyPrompt(api, '/api/auth/passkey/options');
+    await api('POST', '/api/auth/passkey', answer);
+    authForm.reset();
+    await boot();
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+/* Second step of the login (authenticator app active): a code from the app, a recovery code or a passkey. */
 
 const mfaForm = $('#mfa-form');
 let mfaRecovery = false;
@@ -136,10 +162,12 @@ function setMfaRecovery(value) {
     : 'Digite o código de 6 dígitos que aparece no seu app autenticador.';
 }
 
-function showMfaStep(visible) {
+function showMfaStep(visible, methods = {}) {
   mfaForm.hidden = !visible;
   authForm.hidden = visible;
   $('.auth-card .segmented').hidden = visible;
+  $('#passkey-login').hidden = visible || authMode !== 'login' || !passkeyLogin;
+  $('#mfa-passkey').hidden = !methods.passkey || Boolean(passkeyBlocker());
   $('#mfa-error').hidden = true;
   mfaForm.reset();
   setMfaRecovery(false);
@@ -156,15 +184,14 @@ $('#mfa-cancel').addEventListener('click', () => {
   authForm.elements.username.focus();
 });
 
-mfaForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const submit = $('#mfa-submit');
+/** Sends the second factor (`body`, or the passkey prompt when `body` is a function) and enters the app. */
+async function finishMfa(button, body) {
   const error = $('#mfa-error');
-  submit.disabled = true;
+  const buttons = [...mfaForm.querySelectorAll('button')];
+  buttons.forEach((item) => { item.disabled = true; });
   error.hidden = true;
   try {
-    const body = mfaRecovery ? { recoveryCode: mfaForm.elements.recoveryCode.value.trim() } : { code: mfaForm.elements.code.value.trim() };
-    const result = await api('POST', '/api/auth/mfa', body);
+    const result = await api('POST', '/api/auth/mfa', typeof body === 'function' ? await body() : body);
     if (typeof result.recoveryCodesLeft === 'number') {
       const left = result.recoveryCodesLeft;
       pendingNotice = left
@@ -183,10 +210,19 @@ mfaForm.addEventListener('submit', async (event) => {
     }
     error.textContent = failure.message;
     error.hidden = false;
-    mfaForm.elements[mfaRecovery ? 'recoveryCode' : 'code'].select();
+    if (button === $('#mfa-submit')) mfaForm.elements[mfaRecovery ? 'recoveryCode' : 'code'].select();
   } finally {
-    submit.disabled = false;
+    buttons.forEach((item) => { item.disabled = false; });
   }
+}
+
+mfaForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  finishMfa($('#mfa-submit'), mfaRecovery ? { recoveryCode: mfaForm.elements.recoveryCode.value.trim() } : { code: mfaForm.elements.code.value.trim() });
+});
+
+$('#mfa-passkey').addEventListener('click', () => {
+  finishMfa($('#mfa-passkey'), async () => ({ passkey: await answerPasskeyPrompt(api, '/api/auth/mfa/passkey-options') }));
 });
 
 async function logout() {
