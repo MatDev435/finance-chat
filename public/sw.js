@@ -8,13 +8,14 @@
  * Network first: when online the newest files are always used (no stale
  * version after an update); the cache is only a fallback when offline.
  */
-const CACHE = 'finance-chat-shell-v11';
+const CACHE = 'finance-chat-shell-v12';
 const SHELL = [
   '/',
   '/app.css',
   '/app.js',
   '/js/ai-format.js',
   '/js/ai-settings.js',
+  '/js/appearance.js',
   '/js/api.js',
   '/js/chat-view.js',
   '/js/desktop-bridge.js',
@@ -31,6 +32,7 @@ const SHELL = [
   '/js/voice.js',
   '/quick',
   '/quick.css',
+  '/theme.js',
   '/favicon.svg',
   '/brand/finance-chat-symbol.svg',
   '/manifest.webmanifest',

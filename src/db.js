@@ -113,6 +113,10 @@ export const MIGRATIONS = [
   ALTER TABLE ai_usage_v3 RENAME TO ai_usage;
   CREATE INDEX ai_usage_user_month ON ai_usage(user_id, local_month);
   `,
+  // 4: theme preference (Settings → Appearance). "system" follows the operating system.
+  `
+  ALTER TABLE user_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system', 'light', 'dark'));
+  `,
 ];
 
 export function migrate(db, migrations = MIGRATIONS) {

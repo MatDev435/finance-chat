@@ -148,6 +148,9 @@ const settings = createSettings({
     state.me.settings = saved;
     renderAccountList();
   },
+  onThemeSaved: (saved) => {
+    state.me.settings = saved;
+  },
   onAiChange: (ai) => {
     state.me.ai = ai;
     updateComposerHint();
@@ -860,6 +863,8 @@ async function boot() {
   try {
     const me = await api('GET', '/api/me');
     state.me = me;
+    // The theme saved for the account wins over this browser's copy (another device may have changed it).
+    window.FinanceChatTheme?.set(me.settings.theme);
     if (!me.connection.configured) {
       openSetup();
       return;

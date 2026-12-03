@@ -34,7 +34,7 @@ test('sign-up sets HttpOnly, SameSite=Strict cookies; refresh token is scoped to
   assert.equal(cookies.fc_access.secure, undefined, 'plain HTTP without proxy: no Secure flag');
   const me = await client.get('/api/me');
   assert.deepEqual(me.body, {
-    ok: true, user: { id: 1, username: 'ana' }, connection: { configured: false }, settings: { defaultAccountId: null },
+    ok: true, user: { id: 1, username: 'ana' }, connection: { configured: false }, settings: { defaultAccountId: null, theme: 'system' },
     ai: { enabled: false, model: 'gpt-6-luna', hasKey: false, keyUpdatedAt: null },
   });
   await app.close();
@@ -365,7 +365,7 @@ test('default account preference: validated, persisted, survives renames, can be
   assert.equal((await browser.put('/api/settings', { defaultAccountId: 'acc-closed' })).status, 409, 'closed accounts cannot be default');
   assert.equal((await browser.put('/api/settings', { defaultAccountId: 'nope' })).status, 409);
   assert.equal((await browser.put('/api/settings', { defaultAccountId: 42 })).status, 400);
-  assert.deepEqual((await browser.put('/api/settings', { defaultAccountId: 'acc-inter' })).body.settings, { defaultAccountId: 'acc-inter' });
+  assert.deepEqual((await browser.put('/api/settings', { defaultAccountId: 'acc-inter' })).body.settings, { defaultAccountId: 'acc-inter', theme: 'system' });
 
   const budget = app.servers['https://ana.example'].files['sync-ana-0001'];
   budget.accounts[1].name = 'Inter PJ';
@@ -375,7 +375,24 @@ test('default account preference: validated, persisted, survives renames, can be
   // A deleted default is kept as a preference (the UI shows it as unavailable) until the user changes it.
   budget.accounts.splice(1, 1);
   assert.equal((await browser.get('/api/me')).body.settings.defaultAccountId, 'acc-inter');
-  assert.deepEqual((await browser.put('/api/settings', { defaultAccountId: null })).body.settings, { defaultAccountId: null });
+  assert.deepEqual((await browser.put('/api/settings', { defaultAccountId: null })).body.settings, { defaultAccountId: null, theme: 'system' });
+  await app.close();
+});
+
+test('theme preference: validated, saved per user, independent of the default account', async () => {
+  const app = await startApp();
+  const ana = await signedIn(app, 'ana', ANA_CONNECTION);
+  const bia = await signedIn(app, 'bia');
+  assert.equal((await ana.put('/api/settings', { theme: 'sepia' })).status, 400);
+  assert.equal((await ana.put('/api/settings', {})).status, 400);
+  assert.deepEqual((await ana.put('/api/settings', { theme: 'light' })).body.settings, { defaultAccountId: null, theme: 'light' });
+  // Saving the default account keeps the theme, and the other way around.
+  assert.deepEqual((await ana.put('/api/settings', { defaultAccountId: 'acc-inter' })).body.settings, { defaultAccountId: 'acc-inter', theme: 'light' });
+  assert.deepEqual((await ana.put('/api/settings', { theme: 'dark' })).body.settings, { defaultAccountId: 'acc-inter', theme: 'dark' });
+  assert.equal((await ana.get('/api/me')).body.settings.theme, 'dark');
+  // A theme can be saved before the Actual connection exists.
+  assert.deepEqual((await bia.put('/api/settings', { theme: 'light' })).body.settings, { defaultAccountId: null, theme: 'light' });
+  assert.equal((await bia.get('/api/me')).body.settings.theme, 'light');
   await app.close();
 });
 

@@ -13,7 +13,7 @@ import { contentDisposition, createDesktopDownloads } from './desktop-downloads.
 import { createVoiceTranscription, readAudio } from './voice-transcription.js';
 import { currentLocalDate } from './transaction-mapping.js';
 import { createUndoStore } from './undo.js';
-import { ACCOUNT_ID_PATTERN, inputError, resolveConnectionInput } from './user-store.js';
+import { ACCOUNT_ID_PATTERN, THEMES, inputError, resolveConnectionInput } from './user-store.js';
 import { AI_MODELS, DEFAULT_MODEL, findModel } from './ai/models.js';
 import { aiError, createInterpreter } from './ai/interpreter.js';
 import { weekdayOf } from './ai/plan-schema.js';
@@ -386,18 +386,24 @@ export function createApp({
       },
     },
 
+    /** Updates the preferences present in the body: the default account and/or the theme. */
     'PUT /api/settings': {
       async handler(ctx) {
-        const { defaultAccountId } = ctx.body;
-        if (defaultAccountId === null) {
-          return sendJson(ctx.response, 200, { ok: true, settings: store.setDefaultAccount(ctx.user.id, null) });
+        const { defaultAccountId, theme } = ctx.body;
+        if (defaultAccountId === undefined && theme === undefined) throw inputError('Nada para salvar.', 'settings');
+        let accountId = null;
+        if (defaultAccountId !== undefined && defaultAccountId !== null) {
+          accountId = accountIdFrom(defaultAccountId);
+          const accounts = await actual.run(requireConnection(ctx.user.id), listChatAccounts);
+          if (!accounts.some((account) => account.id === accountId)) {
+            throw Object.assign(new Error('Essa conta não está disponível no Actual Budget. Atualize a lista de contas.'), { code: 'ACCOUNT_UNAVAILABLE' });
+          }
         }
-        const accountId = accountIdFrom(defaultAccountId);
-        const accounts = await actual.run(requireConnection(ctx.user.id), listChatAccounts);
-        if (!accounts.some((account) => account.id === accountId)) {
-          throw Object.assign(new Error('Essa conta não está disponível no Actual Budget. Atualize a lista de contas.'), { code: 'ACCOUNT_UNAVAILABLE' });
-        }
-        return sendJson(ctx.response, 200, { ok: true, settings: store.setDefaultAccount(ctx.user.id, accountId) });
+        if (theme !== undefined && !THEMES.includes(theme)) throw inputError('Escolha um dos temas da lista.', 'theme');
+        let settings = store.getSettings(ctx.user.id);
+        if (defaultAccountId !== undefined) settings = store.setDefaultAccount(ctx.user.id, accountId);
+        if (theme !== undefined) settings = store.setTheme(ctx.user.id, theme);
+        return sendJson(ctx.response, 200, { ok: true, settings });
       },
     },
 
