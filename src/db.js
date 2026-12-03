@@ -117,6 +117,28 @@ export const MIGRATIONS = [
   `
   ALTER TABLE user_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system', 'light', 'dark'));
   `,
+  // 5: two-factor authentication with an authenticator app (TOTP, src/totp.js and src/mfa.js).
+  // secret is sealed with AES-256-GCM (purpose "totp-secret-v1", bound to the user id); confirmed_at
+  // stays NULL while the app is being set up; last_step is the last accepted time step (a code is
+  // never accepted twice). Recovery codes are stored only as HMAC-SHA256 digests keyed by APP_SECRET.
+  `
+  CREATE TABLE totp_credentials (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    secret TEXT NOT NULL,
+    confirmed_at INTEGER,
+    last_step INTEGER,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE TABLE recovery_codes (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL UNIQUE,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX recovery_codes_user_id ON recovery_codes(user_id);
+  `,
 ];
 
 export function migrate(db, migrations = MIGRATIONS) {

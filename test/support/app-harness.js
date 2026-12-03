@@ -15,6 +15,7 @@ import { createApp } from '../../src/app.js';
 import { createAuth } from '../../src/auth.js';
 import { loadConfig } from '../../src/config.js';
 import { openDatabase } from '../../src/db.js';
+import { createMfaStore } from '../../src/mfa.js';
 import { createPendingStore } from '../../src/pending.js';
 import { createSecretBox } from '../../src/secrets.js';
 import { createUserStore } from '../../src/user-store.js';
@@ -43,9 +44,10 @@ export const BIA_CONNECTION = { serverUrl: 'https://bia.example', syncId: 'sync-
 
 /**
  * `extraApp` is merged into the createApp() options (e.g. a fake OpenAI client).
+ * `now` is the clock of the second-factor store (authenticator codes depend on it).
  * `anaBudget` overrides parts of Ana's budget (accounts, categories, months, transactions).
  */
-export async function startApp({ allowSignup = true, extraApp = {}, anaBudget = {}, categories = CATEGORIES } = {}) {
+export async function startApp({ allowSignup = true, extraApp = {}, anaBudget = {}, categories = CATEGORIES, now = Date.now } = {}) {
   const anaFile = createBudget({
     accounts: [
       { id: 'acc-nubank', name: 'Nubank' },
@@ -80,6 +82,7 @@ export async function startApp({ allowSignup = true, extraApp = {}, anaBudget = 
     auth: createAuth({ db, appSecret: SECRET, passwordParams: { N: 1024, r: 8, p: 1 } }),
     store: createUserStore(db, createSecretBox(SECRET)),
     aiStore,
+    mfa: createMfaStore(db, { secretBox: createSecretBox(SECRET, 'totp-secret-v1'), appSecret: SECRET, now }),
     openai: createOpenAIClient({ fetch: openai.fetch }),
     actual: createActualManager({ api, dataRoot }),
     pending: createPendingStore(),

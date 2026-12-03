@@ -13,6 +13,8 @@ import { contentDisposition, createDesktopDownloads } from './desktop-downloads.
 import { createVoiceTranscription, readAudio } from './voice-transcription.js';
 import { currentLocalDate } from './transaction-mapping.js';
 import { createUndoStore } from './undo.js';
+import { createMfaTickets } from './mfa.js';
+import { groupSecret, otpauthUri, qrDataUri } from './totp.js';
 import { ACCOUNT_ID_PATTERN, THEMES, inputError, resolveConnectionInput } from './user-store.js';
 import { AI_MODELS, DEFAULT_MODEL, findModel } from './ai/models.js';
 import { aiError, createInterpreter } from './ai/interpreter.js';
@@ -22,6 +24,8 @@ import { apiKeyFrom, resolveAiSettingsInput } from './ai/store.js';
 
 export const ACCESS_COOKIE = 'fc_access';
 export const REFRESH_COOKIE = 'fc_refresh';
+/** Password accepted, second factor pending (src/mfa.js tickets). */
+export const MFA_COOKIE = 'fc_mfa';
 const REFRESH_COOKIE_PATH = '/api/auth';
 const MAX_MESSAGE_LENGTH = 500;
 const MINUTE = 60 * 1000;
@@ -62,6 +66,11 @@ const ERROR_STATUS = {
   AI_DISABLED: 409,
   INVALID_AUDIO: 400,
   NO_DRAFT: 409,
+  // Two-factor authentication (src/mfa.js).
+  INVALID_CODE: 400,
+  TOTP_ALREADY_ENABLED: 409,
+  TOTP_NOT_ENABLED: 409,
+  NO_TOTP_SETUP: 409,
 };
 
 function optionalCategoryId(value) {
@@ -99,9 +108,10 @@ function positiveInt(value, max, field) {
 }
 
 export function createApp({
-  config, auth, store, aiStore, openai, actual, pending, undo = createUndoStore(), conversations = createConversationStore(),
+  config, auth, store, aiStore, mfa, openai, actual, pending, undo = createUndoStore(), conversations = createConversationStore(),
   search, summary, desktopDownloads, publicDir, log = console,
 }) {
+  const mfaTickets = createMfaTickets(config.appSecret);
   const downloads = desktopDownloads ?? createDesktopDownloads({ dir: config.desktopDir });
   const limiters = {
     loginIp: createRateLimiter({ limit: 20, windowMs: 15 * MINUTE }),
@@ -111,6 +121,10 @@ export function createApp({
     aiTest: createRateLimiter({ limit: 10, windowMs: 5 * MINUTE }),
     aiChat: createRateLimiter({ limit: 40, windowMs: 10 * MINUTE }),
     voice: createRateLimiter({ limit: 60, windowMs: 10 * MINUTE }),
+    // Second step of the login, per user (6-digit codes: a handful of tries is enough for typos).
+    mfa: createRateLimiter({ limit: 5, windowMs: 15 * MINUTE }),
+    // Password or code typed again before a sensitive change in the security settings.
+    stepUp: createRateLimiter({ limit: 10, windowMs: 15 * MINUTE }),
   };
   const voice = createVoiceTranscription({ openai, aiStore, log });
   const interpreter = createInterpreter({ client: openai, aiStore, log });
@@ -142,7 +156,55 @@ export function createApp({
     ctx.response.setHeader('Set-Cookie', [
       serializeCookie(ACCESS_COOKIE, session.accessToken, { path: '/', maxAge: (session.accessExpiresAt - now) / 1000, secure: ctx.secure }),
       serializeCookie(REFRESH_COOKIE, session.refreshToken, { path: REFRESH_COOKIE_PATH, maxAge: (session.refreshExpiresAt - now) / 1000, secure: ctx.secure }),
+      // A pending second step (if any) is over once a session exists.
+      serializeCookie(MFA_COOKIE, '', { path: REFRESH_COOKIE_PATH, maxAge: 0, secure: ctx.secure }),
     ]);
+  }
+
+  function setMfaCookie(ctx, ticket) {
+    ctx.response.setHeader('Set-Cookie', serializeCookie(MFA_COOKIE, ticket.token, { path: REFRESH_COOKIE_PATH, maxAge: (ticket.expiresAt - Date.now()) / 1000, secure: ctx.secure }));
+  }
+
+  function clearMfaCookie(ctx) {
+    ctx.response.setHeader('Set-Cookie', serializeCookie(MFA_COOKIE, '', { path: REFRESH_COOKIE_PATH, maxAge: 0, secure: ctx.secure }));
+  }
+
+  /** Second factors a user can use right now (shown on the second step of the login and in the settings). */
+  function secondFactors(userId) {
+    const totp = mfa.totpEnabled(userId);
+    return { totp, recoveryCode: totp };
+  }
+
+  /** Summary for Settings → Security. Never includes secrets. */
+  function securitySummary(userId) {
+    const status = mfa.status(userId);
+    return { totp: { enabled: status.totp, since: status.totpSince }, recoveryCodesLeft: status.recoveryCodesLeft };
+  }
+
+  /**
+   * Re-authentication before a sensitive change (password, authenticator app,
+   * recovery codes): the password (in `passwordField`) and, with the
+   * authenticator app active, a code from it or a recovery code.
+   */
+  async function confirmIdentity(ctx, { passwordField = 'password' } = {}) {
+    const userId = ctx.user.id;
+    const key = `user:${userId}`;
+    enforce(limiters.stepUp, key);
+    const fail = (code, message, field) => {
+      limiters.stepUp.hit(key);
+      return new HttpError(403, code, message, { field });
+    };
+    if (!(await auth.checkPassword(userId, ctx.body[passwordField]))) {
+      throw fail('INVALID_PASSWORD', passwordField === 'password' ? 'Senha incorreta.' : 'A senha atual está incorreta.', passwordField);
+    }
+    if (mfa.totpEnabled(userId)) {
+      const { code, recoveryCode } = ctx.body;
+      if (recoveryCode) {
+        if (!mfa.useRecoveryCode(userId, recoveryCode)) throw fail('INVALID_CODE', 'Código de recuperação inválido ou já usado.', 'recoveryCode');
+      } else if (!mfa.verifyTotp(userId, code)) {
+        throw fail('INVALID_CODE', code ? 'Código incorreto. Digite o código atual do app autenticador.' : 'Digite o código do app autenticador.', 'code');
+      }
+    }
   }
 
   function clearSessionCookies(ctx) {
@@ -230,8 +292,43 @@ export function createApp({
           throw new HttpError(401, 'INVALID_CREDENTIALS', 'Usuário ou senha incorretos.');
         }
         limiters.loginUser.reset(userKey);
+        if (mfa.totpEnabled(user.id)) {
+          // Correct password, but the session only starts after the second factor (POST /api/auth/mfa).
+          setMfaCookie(ctx, mfaTickets.issue(user.id));
+          return sendJson(ctx.response, 200, { ok: true, mfaRequired: true, methods: secondFactors(user.id) });
+        }
         setSessionCookies(ctx, auth.createSession(user.id));
         return sendJson(ctx.response, 200, { ok: true, user });
+      },
+    },
+
+    /** Second step of the login: a code from the authenticator app or a recovery code. */
+    'POST /api/auth/mfa': {
+      public: true,
+      async handler(ctx) {
+        const token = ctx.cookies[MFA_COOKIE];
+        const ticket = mfaTickets.peek(token);
+        if (!ticket) {
+          clearMfaCookie(ctx);
+          throw new HttpError(401, 'MFA_EXPIRED', 'A verificação expirou. Entre com a sua senha novamente.');
+        }
+        const userKey = `user:${ticket.userId}`;
+        const ipKey = `ip:${ctx.ip}`;
+        enforce(limiters.mfa, userKey);
+        enforce(limiters.loginIp, ipKey);
+        const { code, recoveryCode } = ctx.body;
+        const valid = recoveryCode ? mfa.useRecoveryCode(ticket.userId, recoveryCode) : mfa.verifyTotp(ticket.userId, code);
+        if (!valid) {
+          limiters.mfa.hit(userKey);
+          limiters.loginIp.hit(ipKey);
+          throw new HttpError(401, 'INVALID_CODE', recoveryCode ? 'Código de recuperação inválido ou já usado.' : 'Código incorreto. Digite o código atual do app autenticador.', { field: recoveryCode ? 'recoveryCode' : 'code' });
+        }
+        if (!mfaTickets.consume(token)) throw new HttpError(401, 'MFA_EXPIRED', 'A verificação expirou. Entre com a sua senha novamente.');
+        limiters.mfa.reset(userKey);
+        setSessionCookies(ctx, auth.createSession(ticket.userId));
+        const body = { ok: true, user: auth.getUser(ticket.userId) };
+        if (recoveryCode) body.recoveryCodesLeft = mfa.status(ticket.userId).recoveryCodesLeft;
+        return sendJson(ctx.response, 200, body);
       },
     },
 
@@ -254,6 +351,67 @@ export function createApp({
         auth.logout({ accessToken: ctx.cookies[ACCESS_COOKIE], refreshToken: ctx.cookies[REFRESH_COOKIE] });
         clearSessionCookies(ctx);
         return sendJson(ctx.response, 200, { ok: true });
+      },
+    },
+
+    'GET /api/security': {
+      handler: (ctx) => sendJson(ctx.response, 200, { ok: true, ...securitySummary(ctx.user.id) }),
+    },
+
+    /** Changes the password: the current one (and the second factor, when active) first. Other sessions end. */
+    'POST /api/security/password': {
+      async handler(ctx) {
+        await confirmIdentity(ctx, { passwordField: 'currentPassword' });
+        const { newPassword } = ctx.body;
+        if (newPassword === ctx.body.currentPassword) throw inputError('A nova senha precisa ser diferente da atual.', 'newPassword');
+        const revoked = await auth.changePassword(ctx.user.id, newPassword, { keepSessionId: ctx.sessionId });
+        return sendJson(ctx.response, 200, {
+          ok: true,
+          revokedSessions: revoked,
+          message: revoked ? 'Senha alterada. As outras sessões abertas foram encerradas.' : 'Senha alterada.',
+        });
+      },
+    },
+
+    /** Starts the setup of an authenticator app: a new secret, its QR code and the key to type by hand. */
+    'POST /api/security/totp/setup': {
+      async handler(ctx) {
+        await confirmIdentity(ctx);
+        const secret = mfa.beginTotp(ctx.user.id);
+        const uri = otpauthUri({ secret, account: ctx.user.username });
+        return sendJson(ctx.response, 200, { ok: true, secret: groupSecret(secret), uri, qr: qrDataUri(uri) });
+      },
+    },
+
+    /** Confirms the setup with a code from the app; answers with the recovery codes (shown only now). */
+    'POST /api/security/totp/confirm': {
+      handler(ctx) {
+        const key = `user:${ctx.user.id}`;
+        enforce(limiters.stepUp, key);
+        try {
+          const recoveryCodes = mfa.confirmTotp(ctx.user.id, ctx.body.code);
+          return sendJson(ctx.response, 200, { ok: true, recoveryCodes, security: securitySummary(ctx.user.id) });
+        } catch (error) {
+          if (error.code === 'INVALID_CODE') limiters.stepUp.hit(key);
+          throw error;
+        }
+      },
+    },
+
+    'POST /api/security/totp/disable': {
+      async handler(ctx) {
+        await confirmIdentity(ctx);
+        mfa.disableTotp(ctx.user.id);
+        return sendJson(ctx.response, 200, { ok: true, security: securitySummary(ctx.user.id) });
+      },
+    },
+
+    /** New recovery codes (the old ones stop working). */
+    'POST /api/security/recovery-codes': {
+      async handler(ctx) {
+        await confirmIdentity(ctx);
+        const recoveryCodes = mfa.regenerateRecoveryCodes(ctx.user.id);
+        return sendJson(ctx.response, 200, { ok: true, recoveryCodes, security: securitySummary(ctx.user.id) });
       },
     },
 
@@ -465,7 +623,9 @@ export function createApp({
     if (error instanceof HttpError) {
       const headers = error.extra.retryAfter ? { 'Retry-After': String(error.extra.retryAfter) } : {};
       if (error.status === 413) headers.Connection = 'close';
-      return sendJson(response, error.status, { ok: false, code: error.code, error: error.message }, headers);
+      const body = { ok: false, code: error.code, error: error.message };
+      if (error.extra.field) body.field = error.extra.field;
+      return sendJson(response, error.status, body, headers);
     }
     const status = ERROR_STATUS[error?.code];
     if (status && error.retryAfter) {
@@ -529,6 +689,7 @@ export function createApp({
           const session = auth.authenticate(ctx.cookies[ACCESS_COOKIE]);
           if (!session) throw new HttpError(401, 'AUTH_REQUIRED', 'Sua sessão expirou. Entre novamente.');
           ctx.user = session.user;
+          ctx.sessionId = session.sessionId;
         }
         if (request.method !== 'GET' && !route.raw) ctx.body = await readJson(request);
         return await route.handler(ctx);

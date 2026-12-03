@@ -107,6 +107,7 @@ export function createAuth({ db, appSecret, now = Date.now, passwordParams = PAS
     insertUser: db.prepare('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)'),
     userByName: db.prepare('SELECT id, username, password_hash FROM users WHERE username = ?'),
     userById: db.prepare('SELECT id, username FROM users WHERE id = ?'),
+    hashById: db.prepare('SELECT password_hash FROM users WHERE id = ?').pluck(),
     updateHash: db.prepare('UPDATE users SET password_hash = ? WHERE id = ?'),
     insertSession: db.prepare('INSERT INTO sessions (id, user_id, refresh_hash, rotated_at, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'),
     sessionById: db.prepare('SELECT * FROM sessions WHERE id = ?'),
@@ -114,6 +115,7 @@ export function createAuth({ db, appSecret, now = Date.now, passwordParams = PAS
     sessionByPrevious: db.prepare('SELECT * FROM sessions WHERE previous_refresh_hash = ?'),
     rotate: db.prepare('UPDATE sessions SET refresh_hash = ?, previous_refresh_hash = ?, rotated_at = ?, expires_at = ? WHERE id = ? AND refresh_hash = ?'),
     revoke: db.prepare('UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL'),
+    revokeOthers: db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id IS NOT ? AND revoked_at IS NULL'),
     purge: db.prepare('DELETE FROM sessions WHERE expires_at <= ? OR (revoked_at IS NOT NULL AND revoked_at <= ?)'),
   };
 
@@ -162,6 +164,11 @@ export function createAuth({ db, appSecret, now = Date.now, passwordParams = PAS
       return sql.countUsers.get();
     },
 
+    /** { id, username } of a user, or null. */
+    getUser(userId) {
+      return sql.userById.get(userId) ?? null;
+    },
+
     async register(usernameInput, passwordInput, { allowSignup }) {
       const username = normalizeUsername(usernameInput);
       const password = validatePassword(passwordInput);
@@ -183,6 +190,26 @@ export function createAuth({ db, appSecret, now = Date.now, passwordParams = PAS
       if (!valid) return null;
       if (needsRehash) sql.updateHash.run(await hashPassword(passwordInput, passwordParams), row.id);
       return { id: row.id, username: row.username };
+    },
+
+    /** Checks the password of a signed-in user (re-authentication before a sensitive change). */
+    async checkPassword(userId, passwordInput) {
+      if (typeof passwordInput !== 'string' || !passwordInput || passwordInput.length > MAX_PASSWORD_LENGTH) return false;
+      const encoded = sql.hashById.get(userId);
+      if (!encoded) return false;
+      return (await verifyPassword(passwordInput, encoded, passwordParams)).valid;
+    },
+
+    /** Sets a new password and signs out every other session of the user (the current one stays). */
+    async changePassword(userId, passwordInput, { keepSessionId = null } = {}) {
+      const password = validatePassword(passwordInput);
+      sql.updateHash.run(await hashPassword(password, passwordParams), userId);
+      return sql.revokeOthers.run(now(), userId, keepSessionId).changes;
+    },
+
+    /** Signs out every session of the user except `keepSessionId` (null: all of them). */
+    revokeOtherSessions(userId, keepSessionId = null) {
+      return sql.revokeOthers.run(now(), userId, keepSessionId).changes;
     },
 
     createSession(userId) {
