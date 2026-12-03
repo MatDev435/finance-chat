@@ -10,6 +10,7 @@ import { ConfigError, loadConfig } from './config.js';
 import { openDatabase } from './db.js';
 import { installFetchTimeout } from './fetch-timeout.js';
 import { createMfaStore } from './mfa.js';
+import { createPasskeys } from './passkeys.js';
 import { createPendingStore } from './pending.js';
 import { createSecretBox } from './secrets.js';
 import { createUndoStore } from './undo.js';
@@ -40,6 +41,7 @@ const app = createApp({
   store: createUserStore(db, createSecretBox(config.appSecret)),
   aiStore: createAiStore(db, createSecretBox(config.appSecret, 'openai-api-key-v1')),
   mfa: createMfaStore(db, { secretBox: createSecretBox(config.appSecret, 'totp-secret-v1'), appSecret: config.appSecret }),
+  passkeys: createPasskeys(db),
   openai: createOpenAIClient(),
   actual,
   pending: createPendingStore(),

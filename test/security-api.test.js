@@ -27,7 +27,10 @@ test('authenticator setup: password first, QR and key, confirmation with a code,
   const time = clock();
   const app = await startApp({ now: time.now });
   const ana = await signedIn(app, 'ana');
-  assert.deepEqual((await ana.get('/api/security')).body, { ok: true, totp: { enabled: false, since: null }, recoveryCodesLeft: 0 });
+  assert.deepEqual((await ana.get('/api/security')).body, {
+    ok: true, totp: { enabled: false, since: null }, recoveryCodesLeft: 0, passkeys: { available: false, reason: 'ip', domain: null, items: [] },
+    factors: { totp: false, recoveryCode: false, passkey: false },
+  });
 
   const wrong = await ana.post('/api/security/totp/setup', { password: 'errada-123' });
   assert.equal(wrong.status, 403, 'a wrong password is not a session problem (no 401)');
@@ -48,7 +51,10 @@ test('authenticator setup: password first, QR and key, confirmation with a code,
   assert.equal(confirm.body.recoveryCodes.length, 10);
   assert.ok(confirm.body.recoveryCodes.every((code) => /^[a-z2-9]{5}-[a-z2-9]{5}$/.test(code)));
   assert.equal(new Set(confirm.body.recoveryCodes).size, 10);
-  assert.deepEqual(confirm.body.security, { totp: { enabled: true, since: time.now() }, recoveryCodesLeft: 10 });
+  assert.deepEqual(confirm.body.security, {
+    totp: { enabled: true, since: time.now() }, recoveryCodesLeft: 10, passkeys: { available: false, reason: 'ip', domain: null, items: [] },
+    factors: { totp: true, recoveryCode: true, passkey: false },
+  });
   // The secret is stored sealed, never in clear text.
   const stored = app.db.prepare('SELECT secret FROM totp_credentials').pluck().get();
   assert.ok(!stored.includes(setup.body.secret.replace(/ /g, '')));
@@ -80,7 +86,7 @@ test('login with the authenticator: no session until the code, codes work once',
   const browser = app.client();
   const login = await browser.post('/api/auth/login', { username: 'ana', password: PASSWORD });
   assert.equal(login.status, 200);
-  assert.deepEqual(login.body, { ok: true, mfaRequired: true, methods: { totp: true, recoveryCode: true } });
+  assert.deepEqual(login.body, { ok: true, mfaRequired: true, methods: { totp: true, recoveryCode: true, passkey: false } });
   const cookies = Object.fromEntries(login.setCookies.map((cookie) => [cookie.name, cookie.attrs]));
   assert.deepEqual(Object.keys(cookies), ['fc_mfa'], 'no session cookies yet');
   assert.equal(cookies.fc_mfa.httponly, true);
@@ -198,7 +204,10 @@ test('with the authenticator active, sensitive changes need a code (or a recover
   assert.equal((await ana.post('/api/security/totp/disable', { password: 'nova-senha-123' })).status, 403);
   const disabled = await ana.post('/api/security/totp/disable', { password: 'nova-senha-123', code: code() });
   assert.equal(disabled.status, 200);
-  assert.deepEqual(disabled.body.security, { totp: { enabled: false, since: null }, recoveryCodesLeft: 0 });
+  assert.deepEqual(disabled.body.security, {
+    totp: { enabled: false, since: null }, recoveryCodesLeft: 0, passkeys: { available: false, reason: 'ip', domain: null, items: [] },
+    factors: { totp: false, recoveryCode: false, passkey: false },
+  });
   assert.equal(app.db.prepare('SELECT COUNT(*) FROM recovery_codes').pluck().get(), 0);
   const login = await app.client().post('/api/auth/login', { username: 'ana', password: 'nova-senha-123' });
   assert.deepEqual(login.body.user, { id: 1, username: 'ana' });

@@ -9,7 +9,7 @@ import { MIGRATIONS, migrate, openDatabase } from '../src/db.js';
 test('creates the schema and records the migration version', () => {
   const db = openDatabase(':memory:');
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").pluck().all();
-  assert.deepEqual(tables, ['actual_connections', 'ai_settings', 'ai_usage', 'recovery_codes', 'sessions', 'totp_credentials', 'user_settings', 'users']);
+  assert.deepEqual(tables, ['actual_connections', 'ai_settings', 'ai_usage', 'passkeys', 'recovery_codes', 'sessions', 'totp_credentials', 'user_settings', 'users']);
   assert.equal(db.pragma('user_version', { simple: true }), MIGRATIONS.length);
   assert.equal(db.pragma('foreign_keys', { simple: true }), 1);
   db.close();
@@ -53,8 +53,9 @@ test('deleting a user cascades to sessions, connection, settings, AI and second-
   db.prepare("INSERT INTO ai_usage (user_id, created_at, local_month, purpose, model, outcome, usage_known) VALUES (?, 1, '2026-11', 'chat', 'gpt-6-luna', 'ok', 0)").run(userId);
   db.prepare("INSERT INTO totp_credentials (user_id, secret, created_at) VALUES (?, 'sealed', 1)").run(userId);
   db.prepare("INSERT INTO recovery_codes (user_id, code_hash, created_at) VALUES (?, 'h', 1)").run(userId);
+  db.prepare("INSERT INTO passkeys (id, user_id, public_key, rp_id, name, created_at) VALUES ('cred', ?, 'key', 'example.com', 'Celular', 1)").run(userId);
   db.prepare('DELETE FROM users WHERE id = ?').run(userId);
-  for (const table of ['sessions', 'actual_connections', 'user_settings', 'ai_settings', 'ai_usage', 'totp_credentials', 'recovery_codes']) {
+  for (const table of ['sessions', 'actual_connections', 'user_settings', 'ai_settings', 'ai_usage', 'totp_credentials', 'recovery_codes', 'passkeys']) {
     assert.equal(db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get(), 0, table);
   }
   db.close();

@@ -14,6 +14,7 @@ import { createVoiceTranscription, readAudio } from './voice-transcription.js';
 import { currentLocalDate } from './transaction-mapping.js';
 import { createUndoStore } from './undo.js';
 import { createMfaTickets } from './mfa.js';
+import { relyingParty } from './passkeys.js';
 import { groupSecret, otpauthUri, qrDataUri } from './totp.js';
 import { ACCOUNT_ID_PATTERN, THEMES, inputError, resolveConnectionInput } from './user-store.js';
 import { AI_MODELS, DEFAULT_MODEL, findModel } from './ai/models.js';
@@ -71,6 +72,14 @@ const ERROR_STATUS = {
   TOTP_ALREADY_ENABLED: 409,
   TOTP_NOT_ENABLED: 409,
   NO_TOTP_SETUP: 409,
+  // Passkeys (src/passkeys.js).
+  PASSKEY_UNAVAILABLE: 409,
+  TOO_MANY_PASSKEYS: 409,
+  PASSKEY_EXISTS: 409,
+  NO_PASSKEY: 409,
+  PASSKEY_EXPIRED: 400,
+  PASSKEY_INVALID: 400,
+  PASSKEY_NOT_FOUND: 404,
 };
 
 function optionalCategoryId(value) {
@@ -108,7 +117,7 @@ function positiveInt(value, max, field) {
 }
 
 export function createApp({
-  config, auth, store, aiStore, mfa, openai, actual, pending, undo = createUndoStore(), conversations = createConversationStore(),
+  config, auth, store, aiStore, mfa, passkeys, openai, actual, pending, undo = createUndoStore(), conversations = createConversationStore(),
   search, summary, desktopDownloads, publicDir, log = console,
 }) {
   const mfaTickets = createMfaTickets(config.appSecret);
@@ -125,6 +134,8 @@ export function createApp({
     mfa: createRateLimiter({ limit: 5, windowMs: 15 * MINUTE }),
     // Password or code typed again before a sensitive change in the security settings.
     stepUp: createRateLimiter({ limit: 10, windowMs: 15 * MINUTE }),
+    // Passkey prompts started without a session (each one keeps a challenge in memory for 5 minutes).
+    passkeyPrompt: createRateLimiter({ limit: 30, windowMs: 5 * MINUTE }),
   };
   const voice = createVoiceTranscription({ openai, aiStore, log });
   const interpreter = createInterpreter({ client: openai, aiStore, log });
@@ -169,22 +180,42 @@ export function createApp({
     ctx.response.setHeader('Set-Cookie', serializeCookie(MFA_COOKIE, '', { path: REFRESH_COOKIE_PATH, maxAge: 0, secure: ctx.secure }));
   }
 
-  /** Second factors a user can use right now (shown on the second step of the login and in the settings). */
-  function secondFactors(userId) {
+  /** Where passkeys work for this request (domain with HTTPS); computed once per request. */
+  function rpOf(ctx) {
+    ctx.rp ??= relyingParty(ctx.request, { trustProxy: config.trustProxy });
+    return ctx.rp;
+  }
+
+  /** Second factors a user can use right now, on this address (second step of the login, confirmations). */
+  function secondFactors(userId, rp) {
     const totp = mfa.totpEnabled(userId);
-    return { totp, recoveryCode: totp };
+    return { totp, recoveryCode: totp, passkey: passkeys.countFor(userId, rp) > 0 };
   }
 
   /** Summary for Settings → Security. Never includes secrets. */
-  function securitySummary(userId) {
+  function securitySummary(ctx) {
+    const userId = ctx.user.id;
     const status = mfa.status(userId);
-    return { totp: { enabled: status.totp, since: status.totpSince }, recoveryCodesLeft: status.recoveryCodesLeft };
+    const rp = rpOf(ctx);
+    return {
+      totp: { enabled: status.totp, since: status.totpSince },
+      recoveryCodesLeft: status.recoveryCodesLeft,
+      passkeys: {
+        available: rp.available,
+        reason: rp.available ? null : rp.reason,
+        domain: rp.available ? rp.rpID : null,
+        items: passkeys.list(userId).map((item) => ({ ...item, here: rp.available && item.domain === rp.rpID })),
+      },
+      factors: secondFactors(userId, rp),
+    };
   }
 
   /**
    * Re-authentication before a sensitive change (password, authenticator app,
-   * recovery codes): the password (in `passwordField`) and, with the
-   * authenticator app active, a code from it or a recovery code.
+   * recovery codes, passkeys): the password (in `passwordField`) and a second
+   * factor whenever the user has one on this address: a code from the
+   * authenticator app, a recovery code or a passkey ({ challengeId, response }
+   * from POST /api/security/passkey-challenge).
    */
   async function confirmIdentity(ctx, { passwordField = 'password' } = {}) {
     const userId = ctx.user.id;
@@ -197,14 +228,34 @@ export function createApp({
     if (!(await auth.checkPassword(userId, ctx.body[passwordField]))) {
       throw fail('INVALID_PASSWORD', passwordField === 'password' ? 'Senha incorreta.' : 'A senha atual está incorreta.', passwordField);
     }
-    if (mfa.totpEnabled(userId)) {
-      const { code, recoveryCode } = ctx.body;
+    const factors = secondFactors(userId, rpOf(ctx));
+    const { code, recoveryCode, passkey } = ctx.body;
+    if (factors.passkey && passkey) {
+      try {
+        await passkeys.authenticate(rpOf(ctx), { challengeId: passkey.challengeId, response: passkey.response, purpose: 'step-up', userId });
+      } catch (error) {
+        if (!error.code?.startsWith('PASSKEY_')) throw error;
+        throw fail(error.code, error.message, 'passkey');
+      }
+      return;
+    }
+    if (factors.totp) {
       if (recoveryCode) {
         if (!mfa.useRecoveryCode(userId, recoveryCode)) throw fail('INVALID_CODE', 'Código de recuperação inválido ou já usado.', 'recoveryCode');
       } else if (!mfa.verifyTotp(userId, code)) {
         throw fail('INVALID_CODE', code ? 'Código incorreto. Digite o código atual do app autenticador.' : 'Digite o código do app autenticador.', 'code');
       }
+      return;
     }
+    if (factors.passkey) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Confirme com a sua passkey.', { field: 'passkey' });
+  }
+
+  /** A passkey answer from the body: { challengeId, response }. */
+  function passkeyAnswer(value) {
+    if (!value || typeof value !== 'object' || typeof value.challengeId !== 'string' || !value.response || typeof value.response !== 'object') {
+      throw new HttpError(400, 'INVALID_INPUT', 'Resposta da passkey inválida.');
+    }
+    return value;
   }
 
   function clearSessionCookies(ctx) {
@@ -262,7 +313,7 @@ export function createApp({
       public: true,
       handler(ctx) {
         const firstUser = auth.userCount() === 0;
-        return sendJson(ctx.response, 200, { ok: true, signupOpen: config.allowSignup || firstUser, firstUser });
+        return sendJson(ctx.response, 200, { ok: true, signupOpen: config.allowSignup || firstUser, firstUser, passkeys: rpOf(ctx).available });
       },
     },
 
@@ -295,14 +346,63 @@ export function createApp({
         if (mfa.totpEnabled(user.id)) {
           // Correct password, but the session only starts after the second factor (POST /api/auth/mfa).
           setMfaCookie(ctx, mfaTickets.issue(user.id));
-          return sendJson(ctx.response, 200, { ok: true, mfaRequired: true, methods: secondFactors(user.id) });
+          return sendJson(ctx.response, 200, { ok: true, mfaRequired: true, methods: secondFactors(user.id, rpOf(ctx)) });
         }
         setSessionCookies(ctx, auth.createSession(user.id));
         return sendJson(ctx.response, 200, { ok: true, user });
       },
     },
 
-    /** Second step of the login: a code from the authenticator app or a recovery code. */
+    /**
+     * Sign-in with a passkey, without username or password: any passkey created
+     * on this domain may answer. It already proves two factors (the device and
+     * its fingerprint, face or PIN), so the authenticator app is not asked.
+     */
+    'POST /api/auth/passkey/options': {
+      public: true,
+      async handler(ctx) {
+        enforce(limiters.passkeyPrompt, `ip:${ctx.ip}`);
+        limiters.passkeyPrompt.hit(`ip:${ctx.ip}`);
+        enforce(limiters.loginIp, `ip:${ctx.ip}`);
+        return sendJson(ctx.response, 200, { ok: true, ...(await passkeys.authenticationOptions(rpOf(ctx), { purpose: 'login' })) });
+      },
+    },
+
+    'POST /api/auth/passkey': {
+      public: true,
+      async handler(ctx) {
+        const ipKey = `ip:${ctx.ip}`;
+        enforce(limiters.loginIp, ipKey);
+        const answer = passkeyAnswer(ctx.body);
+        let result;
+        try {
+          result = await passkeys.authenticate(rpOf(ctx), { challengeId: answer.challengeId, response: answer.response, purpose: 'login' });
+        } catch (error) {
+          if (!error.code?.startsWith('PASSKEY_')) throw error;
+          limiters.loginIp.hit(ipKey);
+          throw new HttpError(401, error.code, error.code === 'PASSKEY_INVALID' ? 'Essa passkey não é reconhecida aqui. Entre com usuário e senha.' : error.message);
+        }
+        setSessionCookies(ctx, auth.createSession(result.userId));
+        return sendJson(ctx.response, 200, { ok: true, user: auth.getUser(result.userId) });
+      },
+    },
+
+    /** Passkey prompt for the second step of the login (password already accepted). */
+    'POST /api/auth/mfa/passkey-options': {
+      public: true,
+      async handler(ctx) {
+        const ticket = mfaTickets.peek(ctx.cookies[MFA_COOKIE]);
+        if (!ticket) {
+          clearMfaCookie(ctx);
+          throw new HttpError(401, 'MFA_EXPIRED', 'A verificação expirou. Entre com a sua senha novamente.');
+        }
+        enforce(limiters.passkeyPrompt, `ip:${ctx.ip}`);
+        limiters.passkeyPrompt.hit(`ip:${ctx.ip}`);
+        return sendJson(ctx.response, 200, { ok: true, ...(await passkeys.authenticationOptions(rpOf(ctx), { purpose: 'mfa', userId: ticket.userId })) });
+      },
+    },
+
+    /** Second step of the login: a code from the authenticator app, a recovery code or a passkey. */
     'POST /api/auth/mfa': {
       public: true,
       async handler(ctx) {
@@ -316,18 +416,40 @@ export function createApp({
         const ipKey = `ip:${ctx.ip}`;
         enforce(limiters.mfa, userKey);
         enforce(limiters.loginIp, ipKey);
-        const { code, recoveryCode } = ctx.body;
-        const valid = recoveryCode ? mfa.useRecoveryCode(ticket.userId, recoveryCode) : mfa.verifyTotp(ticket.userId, code);
+        const { code, recoveryCode, passkey } = ctx.body;
+        let valid;
+        let message;
+        let field;
+        if (passkey) {
+          const answer = passkeyAnswer(passkey);
+          try {
+            await passkeys.authenticate(rpOf(ctx), { challengeId: answer.challengeId, response: answer.response, purpose: 'mfa', userId: ticket.userId });
+            valid = true;
+          } catch (error) {
+            if (!error.code?.startsWith('PASSKEY_')) throw error;
+            valid = false;
+            message = error.message;
+            field = 'passkey';
+          }
+        } else if (recoveryCode) {
+          valid = mfa.useRecoveryCode(ticket.userId, recoveryCode);
+          message = 'Código de recuperação inválido ou já usado.';
+          field = 'recoveryCode';
+        } else {
+          valid = mfa.verifyTotp(ticket.userId, code);
+          message = 'Código incorreto. Digite o código atual do app autenticador.';
+          field = 'code';
+        }
         if (!valid) {
           limiters.mfa.hit(userKey);
           limiters.loginIp.hit(ipKey);
-          throw new HttpError(401, 'INVALID_CODE', recoveryCode ? 'Código de recuperação inválido ou já usado.' : 'Código incorreto. Digite o código atual do app autenticador.', { field: recoveryCode ? 'recoveryCode' : 'code' });
+          throw new HttpError(401, field === 'passkey' ? 'PASSKEY_INVALID' : 'INVALID_CODE', message, { field });
         }
         if (!mfaTickets.consume(token)) throw new HttpError(401, 'MFA_EXPIRED', 'A verificação expirou. Entre com a sua senha novamente.');
         limiters.mfa.reset(userKey);
         setSessionCookies(ctx, auth.createSession(ticket.userId));
         const body = { ok: true, user: auth.getUser(ticket.userId) };
-        if (recoveryCode) body.recoveryCodesLeft = mfa.status(ticket.userId).recoveryCodesLeft;
+        if (recoveryCode && !passkey) body.recoveryCodesLeft = mfa.status(ticket.userId).recoveryCodesLeft;
         return sendJson(ctx.response, 200, body);
       },
     },
@@ -355,7 +477,41 @@ export function createApp({
     },
 
     'GET /api/security': {
-      handler: (ctx) => sendJson(ctx.response, 200, { ok: true, ...securitySummary(ctx.user.id) }),
+      handler: (ctx) => sendJson(ctx.response, 200, { ok: true, ...securitySummary(ctx) }),
+    },
+
+    /** Passkey prompt to confirm a sensitive change (only the user's passkeys of this domain answer). */
+    'POST /api/security/passkey-challenge': {
+      async handler(ctx) {
+        enforce(limiters.stepUp, `user:${ctx.user.id}`);
+        return sendJson(ctx.response, 200, { ok: true, ...(await passkeys.authenticationOptions(rpOf(ctx), { purpose: 'step-up', userId: ctx.user.id })) });
+      },
+    },
+
+    /** Starts adding a passkey (after the password and second factor): options for navigator.credentials.create(). */
+    'POST /api/security/passkeys/options': {
+      async handler(ctx) {
+        if (!rpOf(ctx).available) throw new HttpError(409, 'PASSKEY_UNAVAILABLE', 'Passkeys precisam de HTTPS e do endereço com o nome do domínio.');
+        await confirmIdentity(ctx);
+        return sendJson(ctx.response, 200, { ok: true, ...(await passkeys.registrationOptions(ctx.user, rpOf(ctx))) });
+      },
+    },
+
+    /** Saves the new passkey (answer of the browser to the options above). */
+    'POST /api/security/passkeys': {
+      async handler(ctx) {
+        const answer = passkeyAnswer(ctx.body);
+        const passkey = await passkeys.register(ctx.user, rpOf(ctx), { challengeId: answer.challengeId, response: answer.response, name: ctx.body.name });
+        return sendJson(ctx.response, 201, { ok: true, passkey, security: securitySummary(ctx) });
+      },
+    },
+
+    'POST /api/security/passkeys/remove': {
+      async handler(ctx) {
+        await confirmIdentity(ctx);
+        passkeys.remove(ctx.user.id, ctx.body.id);
+        return sendJson(ctx.response, 200, { ok: true, security: securitySummary(ctx) });
+      },
     },
 
     /** Changes the password: the current one (and the second factor, when active) first. Other sessions end. */
@@ -390,7 +546,7 @@ export function createApp({
         enforce(limiters.stepUp, key);
         try {
           const recoveryCodes = mfa.confirmTotp(ctx.user.id, ctx.body.code);
-          return sendJson(ctx.response, 200, { ok: true, recoveryCodes, security: securitySummary(ctx.user.id) });
+          return sendJson(ctx.response, 200, { ok: true, recoveryCodes, security: securitySummary(ctx) });
         } catch (error) {
           if (error.code === 'INVALID_CODE') limiters.stepUp.hit(key);
           throw error;
@@ -402,7 +558,7 @@ export function createApp({
       async handler(ctx) {
         await confirmIdentity(ctx);
         mfa.disableTotp(ctx.user.id);
-        return sendJson(ctx.response, 200, { ok: true, security: securitySummary(ctx.user.id) });
+        return sendJson(ctx.response, 200, { ok: true, security: securitySummary(ctx) });
       },
     },
 
@@ -411,7 +567,7 @@ export function createApp({
       async handler(ctx) {
         await confirmIdentity(ctx);
         const recoveryCodes = mfa.regenerateRecoveryCodes(ctx.user.id);
-        return sendJson(ctx.response, 200, { ok: true, recoveryCodes, security: securitySummary(ctx.user.id) });
+        return sendJson(ctx.response, 200, { ok: true, recoveryCodes, security: securitySummary(ctx) });
       },
     },
 

@@ -139,6 +139,28 @@ export const MIGRATIONS = [
   ) STRICT;
   CREATE INDEX recovery_codes_user_id ON recovery_codes(user_id);
   `,
+  // 6: passkeys (WebAuthn, src/passkeys.js). users.webauthn_id is the random user handle given to
+  // authenticators (never the numeric id). Each passkey keeps its public key (COSE, base64url; not a
+  // secret), the signature counter and the domain (rp_id) it was created on: it only works there.
+  `
+  ALTER TABLE users ADD COLUMN webauthn_id TEXT;
+  CREATE UNIQUE INDEX users_webauthn_id ON users(webauthn_id);
+
+  CREATE TABLE passkeys (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    public_key TEXT NOT NULL,
+    counter INTEGER NOT NULL DEFAULT 0,
+    transports TEXT,
+    rp_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    device_type TEXT,
+    backed_up INTEGER NOT NULL DEFAULT 0 CHECK (backed_up IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER
+  ) STRICT;
+  CREATE INDEX passkeys_user_id ON passkeys(user_id);
+  `,
 ];
 
 export function migrate(db, migrations = MIGRATIONS) {

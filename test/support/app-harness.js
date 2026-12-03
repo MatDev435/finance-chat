@@ -16,6 +16,7 @@ import { createAuth } from '../../src/auth.js';
 import { loadConfig } from '../../src/config.js';
 import { openDatabase } from '../../src/db.js';
 import { createMfaStore } from '../../src/mfa.js';
+import { createPasskeys } from '../../src/passkeys.js';
 import { createPendingStore } from '../../src/pending.js';
 import { createSecretBox } from '../../src/secrets.js';
 import { createUserStore } from '../../src/user-store.js';
@@ -47,7 +48,7 @@ export const BIA_CONNECTION = { serverUrl: 'https://bia.example', syncId: 'sync-
  * `now` is the clock of the second-factor store (authenticator codes depend on it).
  * `anaBudget` overrides parts of Ana's budget (accounts, categories, months, transactions).
  */
-export async function startApp({ allowSignup = true, extraApp = {}, anaBudget = {}, categories = CATEGORIES, now = Date.now } = {}) {
+export async function startApp({ allowSignup = true, extraApp = {}, anaBudget = {}, categories = CATEGORIES, now = Date.now, trustProxy = false } = {}) {
   const anaFile = createBudget({
     accounts: [
       { id: 'acc-nubank', name: 'Nubank' },
@@ -72,7 +73,7 @@ export async function startApp({ allowSignup = true, extraApp = {}, anaBudget = 
   };
   const api = createFakeActual(servers);
   const db = openDatabase(':memory:');
-  const config = loadConfig({ APP_SECRET: SECRET, ALLOW_SIGNUP: String(allowSignup), DATA_DIR: dataRoot });
+  const config = loadConfig({ APP_SECRET: SECRET, ALLOW_SIGNUP: String(allowSignup), DATA_DIR: dataRoot, TRUST_PROXY: String(trustProxy) });
   const logs = [];
   const aiStore = createAiStore(db, createSecretBox(SECRET, 'openai-api-key-v1'));
   // Every app gets a fake OpenAI transport: an unexpected request fails, nothing reaches the network.
@@ -83,6 +84,7 @@ export async function startApp({ allowSignup = true, extraApp = {}, anaBudget = 
     store: createUserStore(db, createSecretBox(SECRET)),
     aiStore,
     mfa: createMfaStore(db, { secretBox: createSecretBox(SECRET, 'totp-secret-v1'), appSecret: SECRET, now }),
+    passkeys: createPasskeys(db, { now }),
     openai: createOpenAIClient({ fetch: openai.fetch }),
     actual: createActualManager({ api, dataRoot }),
     pending: createPendingStore(),
@@ -94,7 +96,16 @@ export async function startApp({ allowSignup = true, extraApp = {}, anaBudget = 
   openServers.add(server);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const client = () => createClient(base, { origin: base });
+  /**
+   * `site` ('https://finance.example') makes the client reach the app as that origin through a
+   * reverse proxy (X-Forwarded-Host and -Proto; the app needs `trustProxy`).
+   */
+  const client = ({ site } = {}) => {
+    if (!site) return createClient(base, { origin: base });
+    const url = new URL(site);
+    const headers = { 'x-forwarded-host': url.host, 'x-forwarded-proto': url.protocol.slice(0, -1) };
+    return createClient(base, { origin: url.origin, headers });
+  };
   return { api, db, servers, base, client, logs, aiStore, openai, budget: anaFile,
     close: () => {
       openServers.delete(server);
@@ -104,8 +115,8 @@ export async function startApp({ allowSignup = true, extraApp = {}, anaBudget = 
   };
 }
 
-export async function signedIn(app, username, connection) {
-  const client = app.client();
+export async function signedIn(app, username, connection, { site } = {}) {
+  const client = app.client({ site });
   assert.equal((await client.post('/api/auth/register', { username, password: 'senha-forte-1' })).status, 201);
   if (connection) assert.equal((await client.put('/api/connection', connection)).status, 200);
   return client;
