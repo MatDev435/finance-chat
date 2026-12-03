@@ -1,6 +1,7 @@
 const SYNC_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 export const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 const MAX_SECRET_LENGTH = 1024;
+export const THEMES = ['system', 'light', 'dark'];
 
 export function inputError(message, field) {
   const error = new Error(message);
@@ -70,10 +71,13 @@ export function createUserStore(db, secretBox, { now = Date.now } = {}) {
       ON CONFLICT(user_id) DO UPDATE SET server_url = excluded.server_url, sync_id = excluded.sync_id,
         auth_method = excluded.auth_method, server_secret = excluded.server_secret,
         encryption_password = excluded.encryption_password, updated_at = excluded.updated_at`),
-    settings: db.prepare('SELECT default_account_id FROM user_settings WHERE user_id = ?'),
+    settings: db.prepare('SELECT default_account_id, theme FROM user_settings WHERE user_id = ?'),
     saveDefault: db.prepare(`
       INSERT INTO user_settings (user_id, default_account_id, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET default_account_id = excluded.default_account_id, updated_at = excluded.updated_at`),
+    saveTheme: db.prepare(`
+      INSERT INTO user_settings (user_id, theme, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET theme = excluded.theme, updated_at = excluded.updated_at`),
   };
   const context = (userId, field) => `user:${userId}:${field}`;
 
@@ -112,11 +116,18 @@ export function createUserStore(db, secretBox, { now = Date.now } = {}) {
     },
 
     getSettings(userId) {
-      return { defaultAccountId: sql.settings.get(userId)?.default_account_id ?? null };
+      const row = sql.settings.get(userId);
+      return { defaultAccountId: row?.default_account_id ?? null, theme: row?.theme ?? 'system' };
     },
 
     setDefaultAccount(userId, accountId) {
       sql.saveDefault.run(userId, accountId, now());
+      return this.getSettings(userId);
+    },
+
+    setTheme(userId, theme) {
+      if (!THEMES.includes(theme)) throw inputError('Escolha um dos temas da lista.', 'theme');
+      sql.saveTheme.run(userId, theme, now());
       return this.getSettings(userId);
     },
   };

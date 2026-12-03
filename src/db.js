@@ -113,6 +113,54 @@ export const MIGRATIONS = [
   ALTER TABLE ai_usage_v3 RENAME TO ai_usage;
   CREATE INDEX ai_usage_user_month ON ai_usage(user_id, local_month);
   `,
+  // 4: theme preference (Settings → Appearance). "system" follows the operating system.
+  `
+  ALTER TABLE user_settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system', 'light', 'dark'));
+  `,
+  // 5: two-factor authentication with an authenticator app (TOTP, src/totp.js and src/mfa.js).
+  // secret is sealed with AES-256-GCM (purpose "totp-secret-v1", bound to the user id); confirmed_at
+  // stays NULL while the app is being set up; last_step is the last accepted time step (a code is
+  // never accepted twice). Recovery codes are stored only as HMAC-SHA256 digests keyed by APP_SECRET.
+  `
+  CREATE TABLE totp_credentials (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    secret TEXT NOT NULL,
+    confirmed_at INTEGER,
+    last_step INTEGER,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE TABLE recovery_codes (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL UNIQUE,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX recovery_codes_user_id ON recovery_codes(user_id);
+  `,
+  // 6: passkeys (WebAuthn, src/passkeys.js). users.webauthn_id is the random user handle given to
+  // authenticators (never the numeric id). Each passkey keeps its public key (COSE, base64url; not a
+  // secret), the signature counter and the domain (rp_id) it was created on: it only works there.
+  `
+  ALTER TABLE users ADD COLUMN webauthn_id TEXT;
+  CREATE UNIQUE INDEX users_webauthn_id ON users(webauthn_id);
+
+  CREATE TABLE passkeys (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    public_key TEXT NOT NULL,
+    counter INTEGER NOT NULL DEFAULT 0,
+    transports TEXT,
+    rp_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    device_type TEXT,
+    backed_up INTEGER NOT NULL DEFAULT 0 CHECK (backed_up IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER
+  ) STRICT;
+  CREATE INDEX passkeys_user_id ON passkeys(user_id);
+  `,
 ];
 
 export function migrate(db, migrations = MIGRATIONS) {

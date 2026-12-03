@@ -43,7 +43,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "quick" => windows::show_quick(app, "text"),
             "open" => windows::show_main(app),
-            "settings" => windows::show_settings(app),
+            "settings" => windows::open_app_settings(app),
             "pause" => {
                 let state = app.state::<AppState>();
                 state.set_shortcut_paused(!state.shortcut_paused());

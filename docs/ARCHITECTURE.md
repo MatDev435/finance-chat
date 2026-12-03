@@ -7,7 +7,9 @@ Um único processo Node.js, sem framework de backend nem de frontend, sem etapa 
 ```text
 navegador ── HTTP ──> src/server.js ─> src/app.js (rotas)
                                           ├─ auth.js        (usuários, sessões)        ─┐
+                                          ├─ mfa.js / totp.js / passkeys.js (2º fator) ─┤
                                           ├─ user-store.js  (conexão e preferências)  ─┴─> SQLite (better-sqlite3)
+                                          ├─ handoff.js (entrada do app pelo navegador, em memória)
                                           ├─ chat.js (despacho) ─ parser.js / parse-check.js / drafts.js / search.js
                                           │      └─ ai/ (opcional) ─ interpreter.js ─ openai-client.js ─> api.openai.com
                                           ├─ validation.js / transaction-mapping.js / budget-operations.js
@@ -38,9 +40,13 @@ O mesmo processo serve o frontend estático (`public/`) e a API (`/api/*`) na me
 | `config.js` | Lê e valida variáveis de ambiente. Recusa iniciar sem `APP_SECRET`. |
 | `db.js` | Abre o SQLite (WAL, chaves estrangeiras, permissão 600) e aplica as migrações. |
 | `auth.js` | Hash `scrypt`, access token HMAC, sessões com refresh token rotativo e detecção de reuso. |
+| `totp.js` | TOTP (RFC 6238): chave Base32, códigos com tolerância de um passo e sem reuso, URI `otpauth://` e QR code em SVG. |
+| `mfa.js` | App autenticador de cada usuário (chave cifrada, ativação confirmada por código), códigos de recuperação (HMAC) e tíquetes assinados do segundo passo do login. |
+| `passkeys.js` | Passkeys (WebAuthn via `@simplewebauthn/server`): domínio de cada requisição, desafios de uso único, cadastro, login sem senha, segundo passo e confirmações. |
+| `handoff.js` | Pedidos de entrada do app para computador pelo navegador (id público, token de consulta, código de conferência; 5 minutos, uso único). |
 | `rate-limit.js` | Contador em memória com janela fixa e memória limitada. |
 | `secrets.js` | AES-256-GCM com chave derivada da `APP_SECRET` (HKDF) e dados vinculados ao usuário e ao campo. |
-| `user-store.js` | Conexão de cada usuário com o Actual (cifrada) e preferência de conta padrão. Valida o formulário de conexão. |
+| `user-store.js` | Conexão de cada usuário com o Actual (cifrada) e preferências (conta padrão e tema). Valida o formulário de conexão. |
 | `actual.js` | Gerenciador da API do Actual: fila exclusiva, troca de contexto por usuário, cache por usuário, mensagens de erro claras. |
 | `budget-operations.js` | Operações sobre o orçamento aberto: listar contas, preparar a prévia (simples ou de itens da IA), gravar a transação confirmada ou o lote, desfazer uma transação ou um lote inteiro. |
 | `accounts.js` | Regras de conta: só contas abertas e dentro do orçamento; seleção estritamente por ID. |
@@ -93,16 +99,20 @@ HTML, CSS e JavaScript (módulos ES nativos), sem framework e sem build.
 | Arquivo | Responsabilidade |
 | --- | --- |
 | `index.html` | Telas: carregando, login/cadastro, configuração do Actual, workspace (contas, conversa e configurações). |
-| `app.css` | Identidade visual original (tema escuro roxo), layout em duas colunas e regras responsivas. |
+| `theme.js` | Script clássico carregado antes do CSS: aplica o tema (sistema, claro ou escuro) antes da primeira pintura. |
+| `app.css` | Identidade visual (roxo), com as cores em variáveis: tema escuro original e tema claro equivalente; layout em duas colunas e regras responsivas. |
 | `app.js` | Controlador: telas, lista de contas, troca de conversas, envio, confirmação, menu, navegação mobile. |
 | `js/api.js` | Cliente JSON com renovação automática da sessão. |
 | `js/chat-view.js` | Renderização das mensagens e dos cards (prévia e disponibilidade). |
 | `js/history.js` | Histórico visual em `localStorage` (10 mensagens por conversa, por usuário e ID da conta). |
 | `js/navigation.js` | Regras puras de navegação (conta inicial, seleção, painel visível). |
-| `js/setup.js`, `js/settings.js` | Formulário de conexão e painel de configurações. |
+| `js/setup.js`, `js/settings.js`, `js/tabs.js` | Formulário de conexão e painel de configurações em abas (Geral, Aparência, Segurança e autenticação, Actual Budget, IA, App para computador). |
+| `js/appearance.js` | Aba Aparência: escolha do tema. |
+| `js/security-settings.js`, `js/webauthn.js` | Aba Segurança: troca de senha, app autenticador (QR, códigos de recuperação), passkeys e a confirmação com segundo fator; chamadas WebAuthn do navegador. |
+| `js/handoff.js` | Entrar pelo navegador: botão e espera no app para computador, tela de autorização no navegador. |
 | `js/ai-settings.js`, `js/ai-format.js` | Seção de IA das configurações (switch, chave, modelo, teste) e formatação do consumo. |
 | `quick.html`, `quick.css`, `js/quick.js`, `js/quick-keys.js` | Registro rápido (`/quick`): a janela do atalho global do app para computador; uma mensagem por vez, mesmos cards e histórico. |
-| `js/desktop-bridge.js`, `js/desktop-card.js` | Ponte com o app para computador (quando o site roda dentro dele) e o card de download dos instaladores. |
+| `js/desktop-bridge.js`, `js/desktop-card.js`, `js/desktop-settings.js` | Ponte com o app para computador (quando o site roda dentro dele), o card de download dos instaladores e as configurações do app (atalho, sons, início automático). |
 | `js/entry-data.js` | Dados de exibição das respostas da API, comuns ao chat e ao registro rápido. |
 | `manifest.webmanifest`, `icons/` | Manifesto do app instalável e ícones (192/512, maskable, apple-touch-icon). |
 | `sw.js` | Service worker: rede primeiro e cache só dos arquivos da interface; ignora `/api/*` e `/health`. |

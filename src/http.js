@@ -76,7 +76,7 @@ export function serializeCookie(name, value, { maxAge, path = '/', secure = fals
   return parts.join('; ');
 }
 
-function forwardedValue(header) {
+export function forwardedValue(header) {
   return typeof header === 'string' ? header.split(',').map((item) => item.trim()).filter(Boolean) : [];
 }
 

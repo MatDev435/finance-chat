@@ -12,11 +12,13 @@ Como estou esse mês?
 Quanto gastei com alimentação nos últimos 3 meses por mês?
 ```
 
-A interpretação é feita por um **parser determinístico** (regras fixas, sem serviços externos). Opcionalmente, cada usuário pode ativar um **modo IA** com a própria chave da OpenAI, para mensagens livres, vários lançamentos de uma vez e buscas no histórico: o parser continua sendo a primeira tentativa, e toda gravação continua exigindo confirmação. A aplicação é um único processo Node.js leve, com três dependências e SQLite embutido. Docker não é necessário.
+A interpretação é feita por um **parser determinístico** (regras fixas, sem serviços externos). Opcionalmente, cada usuário pode ativar um **modo IA** com a própria chave da OpenAI, para mensagens livres, vários lançamentos de uma vez e buscas no histórico: o parser continua sendo a primeira tentativa, e toda gravação continua exigindo confirmação. A aplicação é um único processo Node.js leve, com poucas dependências e SQLite embutido. Docker não é necessário.
 
 ## Funcionalidades
 
 - **Cadastro e login** com nome de usuário e senha. A sessão persiste entre visitas e é renovada automaticamente.
+- **Verificação em duas etapas** com app autenticador (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Authy...), com QR code e 10 códigos de recuperação, e **passkeys** (digital, rosto ou PIN do aparelho) para entrar sem senha. Passkeys exigem o site aberto pelo domínio com HTTPS. Tudo em **Configurações → Segurança e autenticação**, onde também se troca a senha.
+- **Tema claro, escuro ou o do sistema** (padrão), em **Configurações → Aparência**, salvo na conta.
 - **Vários usuários**, cada um com a **própria conexão** com o Actual Budget (servidor, arquivo e credenciais próprios). Um usuário nunca vê nem altera os dados de outro.
 - **Uma conversa por conta**, com organização parecida com a do WhatsApp Web: lista de contas à esquerda e a conversa da conta selecionada à direita. No celular, as duas telas se alternam.
 - **Contas identificadas pelo ID estável do Actual.** Renomear uma conta no Actual não quebra nada, e o novo nome aparece na próxima atualização da lista.
@@ -32,7 +34,7 @@ A interpretação é feita por um **parser determinístico** (regras fixas, sem 
 
 ## Requisitos
 
-- Node.js 20 ou mais recente (testado no 24).
+- Node.js 22 ou mais recente (testado no 24).
 - Um servidor Actual Budget acessível pela máquina do Finance Chat.
 - Linux, macOS ou WSL. Em produção, um Ubuntu Server com systemd e, de preferência, um reverse proxy com HTTPS (Caddy, por exemplo).
 
@@ -72,7 +74,8 @@ O banco fica em `DATA_DIR/finance-chat.sqlite` e é criado na primeira execuçã
 - usuários (hash `scrypt` das senhas);
 - sessões (somente o hash dos refresh tokens);
 - conexão de cada usuário com o Actual (senhas cifradas com AES-256-GCM);
-- preferências (conta padrão);
+- preferências (conta padrão e tema);
+- segundo fator: chave do app autenticador (cifrada com AES-256-GCM), códigos de recuperação (só o HMAC) e passkeys (só a chave pública);
 - configuração de IA de cada usuário (ativação, modelo e chave da OpenAI cifrada com AES-256-GCM);
 - consumo da OpenAI por chamada (tokens e custo estimado, nunca o conteúdo das mensagens).
 
@@ -85,6 +88,19 @@ Mensagens do chat **não** são guardadas no servidor. O arquivo é criado com p
 - Logout invalida a sessão imediatamente no servidor.
 - Limite de tentativas de login por usuário e por IP.
 - Proteção contra CSRF: cookies `SameSite=Strict`, JSON obrigatório e checagem de `Origin`/`Sec-Fetch-Site`.
+- **App autenticador (TOTP):** ative em **Configurações → Segurança e autenticação**, leia o QR code e guarde os códigos de recuperação. A partir daí, o login com senha pede o código do app (ou um código de recuperação, ou uma passkey).
+- **Passkeys:** funcionam com o Finance Chat aberto pelo **nome do domínio com HTTPS** (como no Caddy do [guia de deploy](docs/DEPLOYMENT.md)), sem configuração extra: o servidor usa o domínio de cada acesso. Atrás de proxy, mantenha o `Host` e o `X-Forwarded-Proto` (o Caddy já faz isso) e, se o proxy trocar o `Host`, use `TRUST_PROXY=true` com `X-Forwarded-Host`. Acessando por IP ou por HTTP, a opção aparece desativada com a explicação. Cada passkey só funciona no domínio em que foi criada.
+- **Trocar a senha** pede a senha atual e o segundo fator ativo, e encerra as outras sessões.
+- **Recuperação pelo administrador:** quem perdeu o celular e os códigos de recuperação, ou esqueceu a senha, recupera o acesso no servidor:
+
+```bash
+npm run admin -- users                     # usuários e as formas de entrar de cada um
+npm run admin -- disable-2fa <usuário>     # desativa o app autenticador (e os códigos de recuperação)
+npm run admin -- remove-passkeys <usuário> # apaga as passkeys do usuário
+npm run admin -- reset-password <usuário>  # nova senha (digitada no terminal); encerra as sessões
+```
+
+Em produção, rode na pasta do código como o usuário do serviço, apontando para a pasta de dados (como no backup): `sudo -u finance-chat env DATA_DIR=/var/lib/finance-chat node scripts/admin.js users`.
 
 ## Conexão com o Actual Budget
 
@@ -110,7 +126,7 @@ Cada conta **aberta** e **dentro do orçamento** do Actual vira uma conversa. Tu
 
 ## Conta padrão
 
-Em **Configurações → Conta padrão**, escolha a conversa que abre automaticamente ao entrar. A preferência usa o ID da conta: sobrevive a renomeações, e se a conta deixar de existir o Finance Chat avisa e mostra a lista, em vez de abrir outra conta.
+Em **Configurações → Geral → Conta padrão**, escolha a conversa que abre automaticamente ao entrar. A preferência usa o ID da conta: sobrevive a renomeações, e se a conta deixar de existir o Finance Chat avisa e mostra a lista, em vez de abrir outra conta.
 
 ## Instalar como app
 
@@ -128,6 +144,7 @@ O service worker guarda só os arquivos da interface, para abrir rápido e mostr
 npm start        # inicia o servidor
 npm test         # testes (node:test, sem dependências extras)
 npm run backup   # backup online do SQLite em DATA_DIR/backups
+npm run admin    # recuperação de acesso (veja Autenticação)
 ```
 
 Os testes usam SQLite em memória e um Actual simulado. Nenhum teste acessa um orçamento real. A busca também é verificada no motor real do `@actual-app/api`, offline, com um orçamento fictício criado numa pasta temporária. Nenhum teste chama a OpenAI: as respostas do modelo são simuladas, então `npm test` não precisa de chave, créditos nem internet.

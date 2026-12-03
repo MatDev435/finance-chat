@@ -19,17 +19,13 @@ p { margin: .4rem 0; }
 .brand { display: flex; align-items: center; gap: .8rem; margin-bottom: 1rem; }
 .brand img { width: 2.6rem; height: 2.6rem; }
 form { display: flex; flex-direction: column; gap: 1rem; margin-top: 1rem; }
-fieldset { margin: 0; padding: 1rem; border: 1px solid var(--line); border-radius: .8rem; }
-legend { padding: 0 .4rem; font-weight: 700; }
 label, .field-label { display: block; font-weight: 600; font-size: .92rem; }
 .field { display: flex; flex-direction: column; gap: .35rem; }
 .hint { color: var(--muted); font-size: .84rem; }
-input[type="url"], input[type="text"], select {
+input[type="url"], input[type="text"] {
   width: 100%; min-height: 2.75rem; padding: .6rem .8rem; color: var(--text); background: #15152a;
   border: 1px solid var(--line); border-radius: .65rem; font: inherit;
 }
-.check { display: flex; align-items: flex-start; gap: .6rem; font-weight: 500; }
-.check input { width: 1.15rem; height: 1.15rem; margin-top: .2rem; accent-color: var(--purple); }
 button {
   min-height: 2.75rem; padding: 0 1.1rem; color: #fff; font: inherit; cursor: pointer;
   background: linear-gradient(135deg, #8a32f5, #5d1ec8); border: 1px solid #a064ff; border-radius: .65rem;
@@ -44,4 +40,4 @@ button:disabled { opacity: .6; cursor: not-allowed; }
 .spinner { display: inline-block; width: 1rem; height: 1rem; margin-right: .5rem; vertical-align: -.15rem; border: 2px solid #ffffff44; border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
-@media (forced-colors: active) { .status, fieldset { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .status { border: 1px solid CanvasText; } }

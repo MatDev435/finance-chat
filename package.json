@@ -1,20 +1,23 @@
 {
   "name": "finance-chat",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test --test-timeout=30000 test/*.test.js",
-    "backup": "node scripts/backup.js"
+    "backup": "node scripts/backup.js",
+    "admin": "node scripts/admin.js"
   },
   "dependencies": {
     "@actual-app/api": "^26.11.0",
+    "@simplewebauthn/server": "^14.1.0",
     "better-sqlite3": "^13.2.0",
-    "dotenv": "^16.4.7"
+    "dotenv": "^16.4.7",
+    "qrcode-generator": "^2.0.4"
   },
   "description": "Chat self-hosted para registrar movimentações no Actual Budget em linguagem natural, com parser determinístico e modo IA opcional (OpenAI).",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

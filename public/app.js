@@ -1,11 +1,13 @@
 import { api, onSessionExpired } from './js/api.js';
 import { createChatView, formatTime, setPreviewStatus } from './js/chat-view.js';
 import { browserStorage, createHistory, historyPrefix } from './js/history.js';
-import { listen } from './js/desktop-bridge.js';
+import { invoke, isDesktop, listen } from './js/desktop-bridge.js';
+import { clearHandoff, createBrowserLogin, createHandoffApproval, pendingHandoff } from './js/handoff.js';
 import { entrySummary, initials, reconcileSelection, resolveInitialAccount, sidebarMotion, viewFor } from './js/navigation.js';
 import { createSettings } from './js/settings.js';
 import { createSetup } from './js/setup.js';
 import { createVoiceInput } from './js/voice.js';
+import { answerPasskeyPrompt, passkeyBlocker } from './js/webauthn.js';
 import { PREVIEW_TEXT, batchData, batchText, previewData, searchBubbleText, summaryBubbleText } from './js/entry-data.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -68,8 +70,26 @@ function resetSession() {
 const authForm = $('#auth-form');
 let authMode = 'login';
 
+/** "Entrar com passkey": the server address supports passkeys (domain with HTTPS) and so does this page. */
+let passkeyLogin = false;
+/** Request of the desktop app to authorize in this browser (opened from its "Entrar pelo navegador"). */
+let handoffId = pendingHandoff();
+const browserLogin = createBrowserLogin({ card: $('[data-screen-name="auth"] .auth-card'), onSignedIn: () => boot() });
+const handoffApproval = createHandoffApproval({
+  screen: $('[data-screen-name="handoff"]'),
+  onContinue: () => {
+    handoffId = null;
+    clearHandoff();
+    boot();
+  },
+});
+
 function setAuthMode(mode) {
   authMode = mode;
+  showMfaStep(false);
+  $('#passkey-login').hidden = mode !== 'login' || !passkeyLogin;
+  $('#passkey-login-error').hidden = true;
+  browserLogin.reset(mode === 'login');
   for (const tab of document.querySelectorAll('.segmented [data-mode]')) tab.setAttribute('aria-selected', String(tab.dataset.mode === mode));
   $('#auth-submit').textContent = mode === 'register' ? 'Criar conta' : 'Entrar';
   authForm.elements.password.autocomplete = mode === 'register' ? 'new-password' : 'current-password';
@@ -83,6 +103,8 @@ async function showAuth(message = '') {
   try { options = await api('GET', '/api/auth/options'); } catch { /* keep defaults */ }
   $('#tab-register').hidden = !options.signupOpen;
   $('#signup-closed').hidden = options.signupOpen;
+  passkeyLogin = Boolean(options.passkeys) && !passkeyBlocker();
+  $('#handoff-login-notice').hidden = !handoffId;
   setAuthMode(options.firstUser ? 'register' : 'login');
   if (message) {
     $('#auth-error').textContent = message;
@@ -100,11 +122,15 @@ authForm.addEventListener('submit', async (event) => {
   submit.disabled = true;
   error.hidden = true;
   try {
-    await api('POST', authMode === 'register' ? '/api/auth/register' : '/api/auth/login', {
+    const result = await api('POST', authMode === 'register' ? '/api/auth/register' : '/api/auth/login', {
       username: authForm.elements.username.value,
       password: authForm.elements.password.value,
     });
     authForm.reset();
+    if (result.mfaRequired) {
+      showMfaStep(true, result.methods);
+      return;
+    }
     await boot();
   } catch (failure) {
     error.textContent = failure.message;
@@ -112,6 +138,106 @@ authForm.addEventListener('submit', async (event) => {
   } finally {
     submit.disabled = false;
   }
+});
+
+$('#passkey-login-button').addEventListener('click', async () => {
+  const button = $('#passkey-login-button');
+  const error = $('#passkey-login-error');
+  button.disabled = true;
+  error.hidden = true;
+  $('#auth-error').hidden = true;
+  try {
+    const answer = await answerPasskeyPrompt(api, '/api/auth/passkey/options');
+    await api('POST', '/api/auth/passkey', answer);
+    authForm.reset();
+    await boot();
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+/* Second step of the login (authenticator app active): a code from the app, a recovery code or a passkey. */
+
+const mfaForm = $('#mfa-form');
+let mfaRecovery = false;
+/** Shown once in the workspace after a login with a recovery code. */
+let pendingNotice = '';
+
+function setMfaRecovery(value) {
+  mfaRecovery = value;
+  $('#mfa-code-field').hidden = value;
+  $('#mfa-recovery-field').hidden = !value;
+  $('#mfa-switch').textContent = value ? 'Usar o código do app autenticador' : 'Usar um código de recuperação';
+  $('#mfa-intro').textContent = value
+    ? 'Digite um dos seus códigos de recuperação. Cada código funciona uma vez.'
+    : 'Digite o código de 6 dígitos que aparece no seu app autenticador.';
+}
+
+function showMfaStep(visible, methods = {}) {
+  mfaForm.hidden = !visible;
+  authForm.hidden = visible;
+  $('.auth-card .segmented').hidden = visible;
+  $('#passkey-login').hidden = visible || authMode !== 'login' || !passkeyLogin;
+  $('#browser-login').hidden = visible || authMode !== 'login' || !isDesktop();
+  $('#mfa-passkey').hidden = !methods.passkey || Boolean(passkeyBlocker());
+  $('#mfa-error').hidden = true;
+  mfaForm.reset();
+  setMfaRecovery(false);
+  if (visible) $('#mfa-title').focus();
+}
+
+$('#mfa-switch').addEventListener('click', () => {
+  setMfaRecovery(!mfaRecovery);
+  mfaForm.elements[mfaRecovery ? 'recoveryCode' : 'code'].focus();
+});
+
+$('#mfa-cancel').addEventListener('click', () => {
+  showMfaStep(false);
+  authForm.elements.username.focus();
+});
+
+/** Sends the second factor (`body`, or the passkey prompt when `body` is a function) and enters the app. */
+async function finishMfa(button, body) {
+  const error = $('#mfa-error');
+  const buttons = [...mfaForm.querySelectorAll('button')];
+  buttons.forEach((item) => { item.disabled = true; });
+  error.hidden = true;
+  try {
+    const result = await api('POST', '/api/auth/mfa', typeof body === 'function' ? await body() : body);
+    if (typeof result.recoveryCodesLeft === 'number') {
+      const left = result.recoveryCodesLeft;
+      pendingNotice = left
+        ? `Você entrou com um código de recuperação. Restam ${left}. Se perdeu o celular, gere novos códigos em Configurações → Segurança e autenticação.`
+        : 'Você usou o último código de recuperação. Gere novos códigos em Configurações → Segurança e autenticação.';
+    }
+    showMfaStep(false);
+    await boot();
+  } catch (failure) {
+    if (failure.code === 'MFA_EXPIRED') {
+      showMfaStep(false);
+      $('#auth-error').textContent = failure.message;
+      $('#auth-error').hidden = false;
+      authForm.elements.username.focus();
+      return;
+    }
+    error.textContent = failure.message;
+    error.hidden = false;
+    if (button === $('#mfa-submit')) mfaForm.elements[mfaRecovery ? 'recoveryCode' : 'code'].select();
+  } finally {
+    buttons.forEach((item) => { item.disabled = false; });
+  }
+}
+
+mfaForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  finishMfa($('#mfa-submit'), mfaRecovery ? { recoveryCode: mfaForm.elements.recoveryCode.value.trim() } : { code: mfaForm.elements.code.value.trim() });
+});
+
+$('#mfa-passkey').addEventListener('click', () => {
+  finishMfa($('#mfa-passkey'), async () => ({ passkey: await answerPasskeyPrompt(api, '/api/auth/mfa/passkey-options') }));
 });
 
 async function logout() {
@@ -148,6 +274,9 @@ const settings = createSettings({
     state.me.settings = saved;
     renderAccountList();
   },
+  onThemeSaved: (saved) => {
+    state.me.settings = saved;
+  },
   onAiChange: (ai) => {
     state.me.ai = ai;
     updateComposerHint();
@@ -166,11 +295,13 @@ function updateComposerHint() {
     : 'Você pode escrever em linguagem natural, como se estivesse falando.';
 }
 
-function openSettings() {
+/** Opens the settings; `tab` picks the tab (otherwise the one used last). */
+function openSettings({ tab } = {}) {
   if (!state.me) return;
+  const wasOpen = state.settingsOpen;
   state.settingsOpen = true;
-  settings.open({ me: state.me, accounts: state.accounts });
-  pushMobileState('settings');
+  settings.open({ me: state.me, accounts: state.accounts, tab });
+  if (!wasOpen) pushMobileState('settings');
   renderView({ navigated: true });
 }
 
@@ -358,6 +489,10 @@ async function loadAccounts({ initial = false } = {}) {
   }
   renderAccountList();
   renderView();
+  if (initial && pendingNotice) {
+    setAccountsStatus(pendingNotice, true);
+    pendingNotice = '';
+  }
   if (initial) focusComposer();
 }
 
@@ -371,6 +506,10 @@ async function enterWorkspace(me) {
   $('#empty-chat-text').textContent = 'Cada conta do Actual Budget tem a sua conversa. As movimentações enviadas em uma conversa são registradas somente naquela conta.';
   renderView();
   await loadAccounts({ initial: true });
+  // Desktop app: "Configurações do app…" in the tray before the site was ready (or before the sign-in).
+  if (isDesktop() && state.me === me) {
+    invoke('take_settings_request').then((requested) => { if (requested) openSettings({ tab: 'app' }); }, () => {});
+  }
 }
 
 /* ---------- Workspace: views and navigation ---------- */
@@ -480,6 +619,14 @@ window.addEventListener('storage', (event) => {
 });
 window.addEventListener('focus', refreshFromHistory);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshFromHistory(); });
+// Desktop app: "Configurações do app…" in the tray opens the settings on the App tab. Without a
+// session the request waits (enterWorkspace reads it after the sign-in).
+listen('desktop://open-settings', () => {
+  if (app.dataset.screen !== 'workspace' || !state.me) return;
+  invoke('take_settings_request').catch(() => {});
+  openSettings({ tab: 'app' });
+});
+
 // Desktop app: "Abrir na conversa" from the quick window opens that account's chat here.
 listen('desktop://open-account', (payload) => {
   const accountId = payload?.accountId;
@@ -858,6 +1005,13 @@ async function boot() {
   try {
     const me = await api('GET', '/api/me');
     state.me = me;
+    // The theme saved for the account wins over this browser's copy (another device may have changed it).
+    window.FinanceChatTheme?.set(me.settings.theme);
+    if (handoffId) {
+      showScreen('handoff');
+      await handoffApproval.open(handoffId, me.user);
+      return;
+    }
     if (!me.connection.configured) {
       openSetup();
       return;

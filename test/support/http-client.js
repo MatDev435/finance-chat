@@ -1,5 +1,5 @@
-/** Minimal browser-like client: keeps cookies (honoring Path) and sends JSON. */
-export function createClient(baseUrl, { origin } = {}) {
+/** Minimal browser-like client: keeps cookies (honoring Path) and sends JSON. `headers` go with every request. */
+export function createClient(baseUrl, { origin, headers: always = {} } = {}) {
   const jar = new Map();
 
   function cookieHeader(path) {
@@ -25,7 +25,7 @@ export function createClient(baseUrl, { origin } = {}) {
   }
 
   async function request(method, path, { body, headers = {} } = {}) {
-    const init = { method, headers: { ...headers } };
+    const init = { method, headers: { ...always, ...headers } };
     const cookie = cookieHeader(path);
     if (cookie) init.headers.cookie = cookie;
     if (origin && method !== 'GET') init.headers.origin ??= origin;

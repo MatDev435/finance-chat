@@ -1,6 +1,9 @@
 # The Finance Chat site (a remote origin, configured at runtime) may only use these commands:
-# show/hide/resize the quick window, open the main or settings window, start or stop voice
-# capture and read a summary of the app settings. It can never change settings or download files.
+# show/hide/resize the quick window, open the main window (or its settings), start or stop
+# voice capture, open its own sign-in page in the system browser, read the app settings and
+# change the preferences of its App tab (shortcut, sounds, autostart). It can never change the
+# server address (only the bundled connection page can, after change_server sends the main
+# window there) nor download files.
 [[set]]
 identifier = "site"
 description = "Commands the Finance Chat site may call from the main and quick windows."
@@ -11,13 +14,18 @@ permissions = [
   "allow-open-main",
   "allow-open-settings",
   "allow-voice-toggle",
+  "allow-open-browser-login",
   "allow-desktop-info",
+  "allow-get-settings",
+  "allow-save-preferences",
+  "allow-take-settings-request",
+  "allow-change-server",
 ]
 
-# The pages bundled with the app (loader, first-run setup and settings).
+# The pages bundled with the app (loader and the connection page).
 [[set]]
 identifier = "local"
-description = "Commands of the bundled pages (loader, setup and settings)."
+description = "Commands of the bundled pages (loader and the connection page)."
 permissions = [
   "allow-quick-ready",
   "allow-quick-hide",

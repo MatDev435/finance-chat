@@ -13,7 +13,11 @@ import { contentDisposition, createDesktopDownloads } from './desktop-downloads.
 import { createVoiceTranscription, readAudio } from './voice-transcription.js';
 import { currentLocalDate } from './transaction-mapping.js';
 import { createUndoStore } from './undo.js';
-import { ACCOUNT_ID_PATTERN, inputError, resolveConnectionInput } from './user-store.js';
+import { createHandoffs } from './handoff.js';
+import { createMfaTickets } from './mfa.js';
+import { relyingParty } from './passkeys.js';
+import { groupSecret, otpauthUri, qrDataUri } from './totp.js';
+import { ACCOUNT_ID_PATTERN, THEMES, inputError, resolveConnectionInput } from './user-store.js';
 import { AI_MODELS, DEFAULT_MODEL, findModel } from './ai/models.js';
 import { aiError, createInterpreter } from './ai/interpreter.js';
 import { weekdayOf } from './ai/plan-schema.js';
@@ -22,6 +26,8 @@ import { apiKeyFrom, resolveAiSettingsInput } from './ai/store.js';
 
 export const ACCESS_COOKIE = 'fc_access';
 export const REFRESH_COOKIE = 'fc_refresh';
+/** Password accepted, second factor pending (src/mfa.js tickets). */
+export const MFA_COOKIE = 'fc_mfa';
 const REFRESH_COOKIE_PATH = '/api/auth';
 const MAX_MESSAGE_LENGTH = 500;
 const MINUTE = 60 * 1000;
@@ -62,6 +68,19 @@ const ERROR_STATUS = {
   AI_DISABLED: 409,
   INVALID_AUDIO: 400,
   NO_DRAFT: 409,
+  // Two-factor authentication (src/mfa.js).
+  INVALID_CODE: 400,
+  TOTP_ALREADY_ENABLED: 409,
+  TOTP_NOT_ENABLED: 409,
+  NO_TOTP_SETUP: 409,
+  // Passkeys (src/passkeys.js).
+  PASSKEY_UNAVAILABLE: 409,
+  TOO_MANY_PASSKEYS: 409,
+  PASSKEY_EXISTS: 409,
+  NO_PASSKEY: 409,
+  PASSKEY_EXPIRED: 400,
+  PASSKEY_INVALID: 400,
+  PASSKEY_NOT_FOUND: 404,
 };
 
 function optionalCategoryId(value) {
@@ -99,9 +118,11 @@ function positiveInt(value, max, field) {
 }
 
 export function createApp({
-  config, auth, store, aiStore, openai, actual, pending, undo = createUndoStore(), conversations = createConversationStore(),
+  config, auth, store, aiStore, mfa, passkeys, openai, actual, pending, undo = createUndoStore(), conversations = createConversationStore(),
+  handoffs = createHandoffs(),
   search, summary, desktopDownloads, publicDir, log = console,
 }) {
+  const mfaTickets = createMfaTickets(config.appSecret);
   const downloads = desktopDownloads ?? createDesktopDownloads({ dir: config.desktopDir });
   const limiters = {
     loginIp: createRateLimiter({ limit: 20, windowMs: 15 * MINUTE }),
@@ -111,6 +132,12 @@ export function createApp({
     aiTest: createRateLimiter({ limit: 10, windowMs: 5 * MINUTE }),
     aiChat: createRateLimiter({ limit: 40, windowMs: 10 * MINUTE }),
     voice: createRateLimiter({ limit: 60, windowMs: 10 * MINUTE }),
+    // Second step of the login, per user (6-digit codes: a handful of tries is enough for typos).
+    mfa: createRateLimiter({ limit: 5, windowMs: 15 * MINUTE }),
+    // Password or code typed again before a sensitive change in the security settings.
+    stepUp: createRateLimiter({ limit: 10, windowMs: 15 * MINUTE }),
+    // Passkey prompts started without a session (each one keeps a challenge in memory for 5 minutes).
+    passkeyPrompt: createRateLimiter({ limit: 30, windowMs: 5 * MINUTE }),
   };
   const voice = createVoiceTranscription({ openai, aiStore, log });
   const interpreter = createInterpreter({ client: openai, aiStore, log });
@@ -142,7 +169,95 @@ export function createApp({
     ctx.response.setHeader('Set-Cookie', [
       serializeCookie(ACCESS_COOKIE, session.accessToken, { path: '/', maxAge: (session.accessExpiresAt - now) / 1000, secure: ctx.secure }),
       serializeCookie(REFRESH_COOKIE, session.refreshToken, { path: REFRESH_COOKIE_PATH, maxAge: (session.refreshExpiresAt - now) / 1000, secure: ctx.secure }),
+      // A pending second step (if any) is over once a session exists.
+      serializeCookie(MFA_COOKIE, '', { path: REFRESH_COOKIE_PATH, maxAge: 0, secure: ctx.secure }),
     ]);
+  }
+
+  function setMfaCookie(ctx, ticket) {
+    ctx.response.setHeader('Set-Cookie', serializeCookie(MFA_COOKIE, ticket.token, { path: REFRESH_COOKIE_PATH, maxAge: (ticket.expiresAt - Date.now()) / 1000, secure: ctx.secure }));
+  }
+
+  function clearMfaCookie(ctx) {
+    ctx.response.setHeader('Set-Cookie', serializeCookie(MFA_COOKIE, '', { path: REFRESH_COOKIE_PATH, maxAge: 0, secure: ctx.secure }));
+  }
+
+  /** Where passkeys work for this request (domain with HTTPS); computed once per request. */
+  function rpOf(ctx) {
+    ctx.rp ??= relyingParty(ctx.request, { trustProxy: config.trustProxy });
+    return ctx.rp;
+  }
+
+  /** Second factors a user can use right now, on this address (second step of the login, confirmations). */
+  function secondFactors(userId, rp) {
+    const totp = mfa.totpEnabled(userId);
+    return { totp, recoveryCode: totp, passkey: passkeys.countFor(userId, rp) > 0 };
+  }
+
+  /** Summary for Settings → Security. Never includes secrets. */
+  function securitySummary(ctx) {
+    const userId = ctx.user.id;
+    const status = mfa.status(userId);
+    const rp = rpOf(ctx);
+    return {
+      totp: { enabled: status.totp, since: status.totpSince },
+      recoveryCodesLeft: status.recoveryCodesLeft,
+      passkeys: {
+        available: rp.available,
+        reason: rp.available ? null : rp.reason,
+        domain: rp.available ? rp.rpID : null,
+        items: passkeys.list(userId).map((item) => ({ ...item, here: rp.available && item.domain === rp.rpID })),
+      },
+      factors: secondFactors(userId, rp),
+    };
+  }
+
+  /**
+   * Re-authentication before a sensitive change (password, authenticator app,
+   * recovery codes, passkeys): the password (in `passwordField`) and a second
+   * factor whenever the user has one on this address: a code from the
+   * authenticator app, a recovery code or a passkey ({ challengeId, response }
+   * from POST /api/security/passkey-challenge).
+   */
+  async function confirmIdentity(ctx, { passwordField = 'password' } = {}) {
+    const userId = ctx.user.id;
+    const key = `user:${userId}`;
+    enforce(limiters.stepUp, key);
+    const fail = (code, message, field) => {
+      limiters.stepUp.hit(key);
+      return new HttpError(403, code, message, { field });
+    };
+    if (!(await auth.checkPassword(userId, ctx.body[passwordField]))) {
+      throw fail('INVALID_PASSWORD', passwordField === 'password' ? 'Senha incorreta.' : 'A senha atual está incorreta.', passwordField);
+    }
+    const factors = secondFactors(userId, rpOf(ctx));
+    const { code, recoveryCode, passkey } = ctx.body;
+    if (factors.passkey && passkey) {
+      try {
+        await passkeys.authenticate(rpOf(ctx), { challengeId: passkey.challengeId, response: passkey.response, purpose: 'step-up', userId });
+      } catch (error) {
+        if (!error.code?.startsWith('PASSKEY_')) throw error;
+        throw fail(error.code, error.message, 'passkey');
+      }
+      return;
+    }
+    if (factors.totp) {
+      if (recoveryCode) {
+        if (!mfa.useRecoveryCode(userId, recoveryCode)) throw fail('INVALID_CODE', 'Código de recuperação inválido ou já usado.', 'recoveryCode');
+      } else if (!mfa.verifyTotp(userId, code)) {
+        throw fail('INVALID_CODE', code ? 'Código incorreto. Digite o código atual do app autenticador.' : 'Digite o código do app autenticador.', 'code');
+      }
+      return;
+    }
+    if (factors.passkey) throw new HttpError(403, 'PASSKEY_REQUIRED', 'Confirme com a sua passkey.', { field: 'passkey' });
+  }
+
+  /** A passkey answer from the body: { challengeId, response }. */
+  function passkeyAnswer(value) {
+    if (!value || typeof value !== 'object' || typeof value.challengeId !== 'string' || !value.response || typeof value.response !== 'object') {
+      throw new HttpError(400, 'INVALID_INPUT', 'Resposta da passkey inválida.');
+    }
+    return value;
   }
 
   function clearSessionCookies(ctx) {
@@ -200,7 +315,7 @@ export function createApp({
       public: true,
       handler(ctx) {
         const firstUser = auth.userCount() === 0;
-        return sendJson(ctx.response, 200, { ok: true, signupOpen: config.allowSignup || firstUser, firstUser });
+        return sendJson(ctx.response, 200, { ok: true, signupOpen: config.allowSignup || firstUser, firstUser, passkeys: rpOf(ctx).available });
       },
     },
 
@@ -230,8 +345,135 @@ export function createApp({
           throw new HttpError(401, 'INVALID_CREDENTIALS', 'Usuário ou senha incorretos.');
         }
         limiters.loginUser.reset(userKey);
+        if (mfa.totpEnabled(user.id)) {
+          // Correct password, but the session only starts after the second factor (POST /api/auth/mfa).
+          setMfaCookie(ctx, mfaTickets.issue(user.id));
+          return sendJson(ctx.response, 200, { ok: true, mfaRequired: true, methods: secondFactors(user.id, rpOf(ctx)) });
+        }
         setSessionCookies(ctx, auth.createSession(user.id));
         return sendJson(ctx.response, 200, { ok: true, user });
+      },
+    },
+
+    /**
+     * Sign-in with a passkey, without username or password: any passkey created
+     * on this domain may answer. It already proves two factors (the device and
+     * its fingerprint, face or PIN), so the authenticator app is not asked.
+     */
+    'POST /api/auth/passkey/options': {
+      public: true,
+      async handler(ctx) {
+        enforce(limiters.passkeyPrompt, `ip:${ctx.ip}`);
+        limiters.passkeyPrompt.hit(`ip:${ctx.ip}`);
+        enforce(limiters.loginIp, `ip:${ctx.ip}`);
+        return sendJson(ctx.response, 200, { ok: true, ...(await passkeys.authenticationOptions(rpOf(ctx), { purpose: 'login' })) });
+      },
+    },
+
+    'POST /api/auth/passkey': {
+      public: true,
+      async handler(ctx) {
+        const ipKey = `ip:${ctx.ip}`;
+        enforce(limiters.loginIp, ipKey);
+        const answer = passkeyAnswer(ctx.body);
+        let result;
+        try {
+          result = await passkeys.authenticate(rpOf(ctx), { challengeId: answer.challengeId, response: answer.response, purpose: 'login' });
+        } catch (error) {
+          if (!error.code?.startsWith('PASSKEY_')) throw error;
+          limiters.loginIp.hit(ipKey);
+          throw new HttpError(401, error.code, error.code === 'PASSKEY_INVALID' ? 'Essa passkey não é reconhecida aqui. Entre com usuário e senha.' : error.message);
+        }
+        setSessionCookies(ctx, auth.createSession(result.userId));
+        return sendJson(ctx.response, 200, { ok: true, user: auth.getUser(result.userId) });
+      },
+    },
+
+    /** Passkey prompt for the second step of the login (password already accepted). */
+    'POST /api/auth/mfa/passkey-options': {
+      public: true,
+      async handler(ctx) {
+        const ticket = mfaTickets.peek(ctx.cookies[MFA_COOKIE]);
+        if (!ticket) {
+          clearMfaCookie(ctx);
+          throw new HttpError(401, 'MFA_EXPIRED', 'A verificação expirou. Entre com a sua senha novamente.');
+        }
+        enforce(limiters.passkeyPrompt, `ip:${ctx.ip}`);
+        limiters.passkeyPrompt.hit(`ip:${ctx.ip}`);
+        return sendJson(ctx.response, 200, { ok: true, ...(await passkeys.authenticationOptions(rpOf(ctx), { purpose: 'mfa', userId: ticket.userId })) });
+      },
+    },
+
+    /** Second step of the login: a code from the authenticator app, a recovery code or a passkey. */
+    'POST /api/auth/mfa': {
+      public: true,
+      async handler(ctx) {
+        const token = ctx.cookies[MFA_COOKIE];
+        const ticket = mfaTickets.peek(token);
+        if (!ticket) {
+          clearMfaCookie(ctx);
+          throw new HttpError(401, 'MFA_EXPIRED', 'A verificação expirou. Entre com a sua senha novamente.');
+        }
+        const userKey = `user:${ticket.userId}`;
+        const ipKey = `ip:${ctx.ip}`;
+        enforce(limiters.mfa, userKey);
+        enforce(limiters.loginIp, ipKey);
+        const { code, recoveryCode, passkey } = ctx.body;
+        let valid;
+        let message;
+        let field;
+        if (passkey) {
+          const answer = passkeyAnswer(passkey);
+          try {
+            await passkeys.authenticate(rpOf(ctx), { challengeId: answer.challengeId, response: answer.response, purpose: 'mfa', userId: ticket.userId });
+            valid = true;
+          } catch (error) {
+            if (!error.code?.startsWith('PASSKEY_')) throw error;
+            valid = false;
+            message = error.message;
+            field = 'passkey';
+          }
+        } else if (recoveryCode) {
+          valid = mfa.useRecoveryCode(ticket.userId, recoveryCode);
+          message = 'Código de recuperação inválido ou já usado.';
+          field = 'recoveryCode';
+        } else {
+          valid = mfa.verifyTotp(ticket.userId, code);
+          message = 'Código incorreto. Digite o código atual do app autenticador.';
+          field = 'code';
+        }
+        if (!valid) {
+          limiters.mfa.hit(userKey);
+          limiters.loginIp.hit(ipKey);
+          throw new HttpError(401, field === 'passkey' ? 'PASSKEY_INVALID' : 'INVALID_CODE', message, { field });
+        }
+        if (!mfaTickets.consume(token)) throw new HttpError(401, 'MFA_EXPIRED', 'A verificação expirou. Entre com a sua senha novamente.');
+        limiters.mfa.reset(userKey);
+        setSessionCookies(ctx, auth.createSession(ticket.userId));
+        const body = { ok: true, user: auth.getUser(ticket.userId) };
+        if (recoveryCode && !passkey) body.recoveryCodesLeft = mfa.status(ticket.userId).recoveryCodesLeft;
+        return sendJson(ctx.response, 200, body);
+      },
+    },
+
+    /** Desktop app: starts a sign-in through the system browser (src/handoff.js). */
+    'POST /api/auth/handoff/start': {
+      public: true,
+      handler(ctx) {
+        enforce(limiters.passkeyPrompt, `ip:${ctx.ip}`);
+        limiters.passkeyPrompt.hit(`ip:${ctx.ip}`);
+        return sendJson(ctx.response, 200, { ok: true, ...handoffs.start({ ip: ctx.ip }) });
+      },
+    },
+
+    /** Desktop app: result of the request; once authorized in the browser, the app gets its own session. */
+    'POST /api/auth/handoff/poll': {
+      public: true,
+      handler(ctx) {
+        const result = handoffs.poll(ctx.body.pollToken);
+        if (result.status !== 'approved') return sendJson(ctx.response, 200, { ok: true, ...result });
+        setSessionCookies(ctx, auth.createSession(result.userId));
+        return sendJson(ctx.response, 200, { ok: true, status: 'approved', user: auth.getUser(result.userId) });
       },
     },
 
@@ -254,6 +496,124 @@ export function createApp({
         auth.logout({ accessToken: ctx.cookies[ACCESS_COOKIE], refreshToken: ctx.cookies[REFRESH_COOKIE] });
         clearSessionCookies(ctx);
         return sendJson(ctx.response, 200, { ok: true });
+      },
+    },
+
+    /** Browser: the request of the desktop app about to be authorized (code to compare, same network or not). */
+    'POST /api/handoff/view': {
+      handler(ctx) {
+        const view = handoffs.view(ctx.body.id, { ip: ctx.ip });
+        if (!view) throw new HttpError(404, 'HANDOFF_NOT_FOUND', 'Este pedido de entrada expirou ou já foi usado. No app, clique em “Entrar pelo navegador” de novo.');
+        return sendJson(ctx.response, 200, { ok: true, ...view });
+      },
+    },
+
+    'POST /api/handoff/approve': {
+      handler(ctx) {
+        if (!handoffs.approve(ctx.body.id, ctx.user.id)) throw new HttpError(404, 'HANDOFF_NOT_FOUND', 'Este pedido de entrada expirou ou já foi usado. No app, clique em “Entrar pelo navegador” de novo.');
+        return sendJson(ctx.response, 200, { ok: true });
+      },
+    },
+
+    'POST /api/handoff/deny': {
+      handler(ctx) {
+        handoffs.deny(ctx.body.id);
+        return sendJson(ctx.response, 200, { ok: true });
+      },
+    },
+
+    'GET /api/security': {
+      handler: (ctx) => sendJson(ctx.response, 200, { ok: true, ...securitySummary(ctx) }),
+    },
+
+    /** Passkey prompt to confirm a sensitive change (only the user's passkeys of this domain answer). */
+    'POST /api/security/passkey-challenge': {
+      async handler(ctx) {
+        enforce(limiters.stepUp, `user:${ctx.user.id}`);
+        return sendJson(ctx.response, 200, { ok: true, ...(await passkeys.authenticationOptions(rpOf(ctx), { purpose: 'step-up', userId: ctx.user.id })) });
+      },
+    },
+
+    /** Starts adding a passkey (after the password and second factor): options for navigator.credentials.create(). */
+    'POST /api/security/passkeys/options': {
+      async handler(ctx) {
+        if (!rpOf(ctx).available) throw new HttpError(409, 'PASSKEY_UNAVAILABLE', 'Passkeys precisam de HTTPS e do endereço com o nome do domínio.');
+        await confirmIdentity(ctx);
+        return sendJson(ctx.response, 200, { ok: true, ...(await passkeys.registrationOptions(ctx.user, rpOf(ctx))) });
+      },
+    },
+
+    /** Saves the new passkey (answer of the browser to the options above). */
+    'POST /api/security/passkeys': {
+      async handler(ctx) {
+        const answer = passkeyAnswer(ctx.body);
+        const passkey = await passkeys.register(ctx.user, rpOf(ctx), { challengeId: answer.challengeId, response: answer.response, name: ctx.body.name });
+        return sendJson(ctx.response, 201, { ok: true, passkey, security: securitySummary(ctx) });
+      },
+    },
+
+    'POST /api/security/passkeys/remove': {
+      async handler(ctx) {
+        await confirmIdentity(ctx);
+        passkeys.remove(ctx.user.id, ctx.body.id);
+        return sendJson(ctx.response, 200, { ok: true, security: securitySummary(ctx) });
+      },
+    },
+
+    /** Changes the password: the current one (and the second factor, when active) first. Other sessions end. */
+    'POST /api/security/password': {
+      async handler(ctx) {
+        await confirmIdentity(ctx, { passwordField: 'currentPassword' });
+        const { newPassword } = ctx.body;
+        if (newPassword === ctx.body.currentPassword) throw inputError('A nova senha precisa ser diferente da atual.', 'newPassword');
+        const revoked = await auth.changePassword(ctx.user.id, newPassword, { keepSessionId: ctx.sessionId });
+        return sendJson(ctx.response, 200, {
+          ok: true,
+          revokedSessions: revoked,
+          message: revoked ? 'Senha alterada. As outras sessões abertas foram encerradas.' : 'Senha alterada.',
+        });
+      },
+    },
+
+    /** Starts the setup of an authenticator app: a new secret, its QR code and the key to type by hand. */
+    'POST /api/security/totp/setup': {
+      async handler(ctx) {
+        await confirmIdentity(ctx);
+        const secret = mfa.beginTotp(ctx.user.id);
+        const uri = otpauthUri({ secret, account: ctx.user.username });
+        return sendJson(ctx.response, 200, { ok: true, secret: groupSecret(secret), uri, qr: qrDataUri(uri) });
+      },
+    },
+
+    /** Confirms the setup with a code from the app; answers with the recovery codes (shown only now). */
+    'POST /api/security/totp/confirm': {
+      handler(ctx) {
+        const key = `user:${ctx.user.id}`;
+        enforce(limiters.stepUp, key);
+        try {
+          const recoveryCodes = mfa.confirmTotp(ctx.user.id, ctx.body.code);
+          return sendJson(ctx.response, 200, { ok: true, recoveryCodes, security: securitySummary(ctx) });
+        } catch (error) {
+          if (error.code === 'INVALID_CODE') limiters.stepUp.hit(key);
+          throw error;
+        }
+      },
+    },
+
+    'POST /api/security/totp/disable': {
+      async handler(ctx) {
+        await confirmIdentity(ctx);
+        mfa.disableTotp(ctx.user.id);
+        return sendJson(ctx.response, 200, { ok: true, security: securitySummary(ctx) });
+      },
+    },
+
+    /** New recovery codes (the old ones stop working). */
+    'POST /api/security/recovery-codes': {
+      async handler(ctx) {
+        await confirmIdentity(ctx);
+        const recoveryCodes = mfa.regenerateRecoveryCodes(ctx.user.id);
+        return sendJson(ctx.response, 200, { ok: true, recoveryCodes, security: securitySummary(ctx) });
       },
     },
 
@@ -386,18 +746,24 @@ export function createApp({
       },
     },
 
+    /** Updates the preferences present in the body: the default account and/or the theme. */
     'PUT /api/settings': {
       async handler(ctx) {
-        const { defaultAccountId } = ctx.body;
-        if (defaultAccountId === null) {
-          return sendJson(ctx.response, 200, { ok: true, settings: store.setDefaultAccount(ctx.user.id, null) });
+        const { defaultAccountId, theme } = ctx.body;
+        if (defaultAccountId === undefined && theme === undefined) throw inputError('Nada para salvar.', 'settings');
+        let accountId = null;
+        if (defaultAccountId !== undefined && defaultAccountId !== null) {
+          accountId = accountIdFrom(defaultAccountId);
+          const accounts = await actual.run(requireConnection(ctx.user.id), listChatAccounts);
+          if (!accounts.some((account) => account.id === accountId)) {
+            throw Object.assign(new Error('Essa conta não está disponível no Actual Budget. Atualize a lista de contas.'), { code: 'ACCOUNT_UNAVAILABLE' });
+          }
         }
-        const accountId = accountIdFrom(defaultAccountId);
-        const accounts = await actual.run(requireConnection(ctx.user.id), listChatAccounts);
-        if (!accounts.some((account) => account.id === accountId)) {
-          throw Object.assign(new Error('Essa conta não está disponível no Actual Budget. Atualize a lista de contas.'), { code: 'ACCOUNT_UNAVAILABLE' });
-        }
-        return sendJson(ctx.response, 200, { ok: true, settings: store.setDefaultAccount(ctx.user.id, accountId) });
+        if (theme !== undefined && !THEMES.includes(theme)) throw inputError('Escolha um dos temas da lista.', 'theme');
+        let settings = store.getSettings(ctx.user.id);
+        if (defaultAccountId !== undefined) settings = store.setDefaultAccount(ctx.user.id, accountId);
+        if (theme !== undefined) settings = store.setTheme(ctx.user.id, theme);
+        return sendJson(ctx.response, 200, { ok: true, settings });
       },
     },
 
@@ -459,7 +825,9 @@ export function createApp({
     if (error instanceof HttpError) {
       const headers = error.extra.retryAfter ? { 'Retry-After': String(error.extra.retryAfter) } : {};
       if (error.status === 413) headers.Connection = 'close';
-      return sendJson(response, error.status, { ok: false, code: error.code, error: error.message }, headers);
+      const body = { ok: false, code: error.code, error: error.message };
+      if (error.extra.field) body.field = error.extra.field;
+      return sendJson(response, error.status, body, headers);
     }
     const status = ERROR_STATUS[error?.code];
     if (status && error.retryAfter) {
@@ -523,6 +891,7 @@ export function createApp({
           const session = auth.authenticate(ctx.cookies[ACCESS_COOKIE]);
           if (!session) throw new HttpError(401, 'AUTH_REQUIRED', 'Sua sessão expirou. Entre novamente.');
           ctx.user = session.user;
+          ctx.sessionId = session.sessionId;
         }
         if (request.method !== 'GET' && !route.raw) ctx.body = await readJson(request);
         return await route.handler(ctx);

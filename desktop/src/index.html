@@ -24,7 +24,10 @@
         <p class="hint" id="server-hint">Use HTTPS sempre que possível. Em HTTP, a sessão trafega sem criptografia na rede.</p>
       </div>
       <p class="status" id="setup-status" role="status" aria-live="polite" hidden></p>
-      <div class="actions"><button type="submit" id="connect">Conectar</button></div>
+      <div class="actions">
+        <button type="submit" id="connect">Conectar</button>
+        <button type="button" class="secondary" id="cancel-change" hidden>Cancelar</button>
+      </div>
     </form>
   </main>
   <script type="module" src="loader.js"></script>

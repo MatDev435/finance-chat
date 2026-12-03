@@ -88,6 +88,26 @@ Com autenticação por cookie, liberar outra origem exigiria `SameSite=None` e e
 
 O PWA não consegue atalhos globais nem ficar na bandeja. O Tauri usa a webview do sistema (instaladores pequenos, pouca memória) e oferece bandeja, atalho global e instância única como plugins. A Web Speech API não funciona nas webviews embutidas (nem no Electron), então o app grava o áudio e o servidor o transcreve com a OpenAI (`gpt-transcribe`), usando a chave do modo IA. A primeira versão usou o whisper.cpp no computador, mas a espera ficou longa demais nos testes reais e o modelo ocupava muita memória; o custo da OpenAI é de frações de centavo por frase e fica registrado. O app abre o mesmo site, em vez de levar uma cópia da interface, para não duplicar regras, sessões e telas. O atalho é "tocar para digitar, segurar para falar", com sons e anúncios marcando a gravação. Ctrl+Enter aprova (nunca Enter) e há uma pausa curta antes de aceitá-lo, para que um Enter dado por reflexo não aprove uma prévia que ainda não foi lida.
 
+## Segundo fator: TOTP próprio, passkeys com SimpleWebAuthn
+
+O TOTP é pequeno e estável (RFC 6238 sobre HMAC): foi escrito sobre o `node:crypto`, com os vetores oficiais da RFC nos testes e os parâmetros que todos os apps aceitam (SHA-1, 6 dígitos, 30 s). Só o QR code usa uma biblioteca (`qrcode-generator`, sem dependências), gerado no servidor para não depender de serviço externo. O WebAuthn, ao contrário, tem formatos CBOR/COSE, atestações e muitos detalhes de verificação: usa o `@simplewebauthn/server`, mantido e auditado pela comunidade, que exige Node 22.
+
+## Passkeys pelo domínio de cada acesso
+
+Num self-hosted não há como saber de antemão o domínio público (e a mesma instalação costuma ser aberta por domínio com HTTPS e por IP na rede local). O servidor usa o domínio de cada requisição como relying party, liga passkeys só onde o navegador as aceita (HTTPS com nome de domínio, ou `localhost`) e grava em cada passkey o domínio em que foi criada. Não há variável para configurar, e o acesso por IP continua funcionando com senha e app autenticador. Um cabeçalho forjado não serve para nada: o navegador assina a origem verdadeira.
+
+## Passkey vale por dois fatores; senha continua valendo
+
+Passkeys exigem verificação do usuário (biometria ou PIN), então entrar com uma dispensa o código do app autenticador, como nos grandes serviços. Elas não bloqueiam o login com senha: se bloqueassem, o acesso por IP (onde passkeys não existem) ficaria impossível. Quem quer exigir um segundo fator no login com senha ativa o app autenticador. Mudanças sensíveis pedem a senha e o segundo fator disponível no endereço em uso.
+
+## Entrar pelo navegador no app para computador
+
+A webview do sistema não oferece passkeys de forma confiável (WebView2, WKWebView sem entitlements, WebKitGTK). Em vez de um esquema de URL próprio ou um servidor local no app (Rust que só seria compilado no CI), o app pede um pedido de entrada ao servidor, abre o link no navegador e consulta o resultado; no navegador, a pessoa confere o mesmo código dos dois lados e autoriza. O site só passa o id do pedido ao comando nativo, que monta o endereço a partir do servidor configurado.
+
+## Configurações do app dentro do site
+
+A janela separada de configurações saiu: o site já tem as configurações em abas, e a aba **App para computador** passou a mostrar as do app quando roda dentro dele. O site pode salvar atalho, sons e início automático, mas não o endereço do servidor: trocar o endereço volta à página de conexão embutida no app, a única que pode salvá-lo. Assim, uma falha no site nunca aponta o app (e o microfone) para outro servidor.
+
 ## Versão do `@actual-app/api`
 
 A versão do pacote fica travada no `package-lock.json`. Atualize-a junto com o servidor Actual, porque versões muito diferentes podem ser incompatíveis (o erro aparece como `version`).

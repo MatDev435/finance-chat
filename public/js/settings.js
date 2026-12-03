@@ -1,14 +1,32 @@
 import { api } from './api.js';
 import { createAiSettings } from './ai-settings.js';
+import { createAppearance } from './appearance.js';
 import { createDesktopCard } from './desktop-card.js';
+import { createDesktopSettings } from './desktop-settings.js';
+import { createSecuritySettings } from './security-settings.js';
+import { createTabs } from './tabs.js';
 
-/** Settings panel: default account, connection summary, session. */
-export function createSettings({ panel, onDefaultSaved, onAiChange, onEditConnection, onLogout, onClose }) {
+/**
+ * Settings panel, split into tabs (left column on large screens, a row on top of
+ * the content on small ones): general (default account, session), appearance,
+ * security and authentication, Actual Budget connection, AI and the desktop app.
+ */
+export function createSettings({ panel, onDefaultSaved, onThemeSaved, onAiChange, onEditConnection, onLogout, onClose }) {
   const form = panel.querySelector('#default-account-form');
   const select = panel.querySelector('#default-account-select');
   const missing = panel.querySelector('#default-missing');
   const status = panel.querySelector('#settings-status');
   const summary = panel.querySelector('#connection-summary');
+  const tabs = createTabs({ list: panel.querySelector('#settings-tabs') });
+
+  // The tab list sits beside the panels until the settings area gets narrow (CSS container query at 46rem).
+  const scroller = panel.querySelector('.settings-scroll');
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(([entry]) => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      tabs.setOrientation(entry.contentRect.width <= 46 * rem ? 'horizontal' : 'vertical');
+    }).observe(scroller);
+  }
 
   function setStatus(kind, text) {
     status.hidden = !text;
@@ -52,13 +70,19 @@ export function createSettings({ panel, onDefaultSaved, onAiChange, onEditConnec
 
   const aiSettings = createAiSettings({ section: panel.querySelector('#ai-settings'), onChange: onAiChange });
   const desktopCard = createDesktopCard(panel.querySelector('#desktop-card'));
+  const desktopSettings = createDesktopSettings(panel.querySelector('#desktop-app-card'));
+  const appearance = createAppearance({ section: panel.querySelector('#theme-settings'), onSaved: onThemeSaved });
+  let currentUser = null;
+  const security = createSecuritySettings({ panel: panel.querySelector('#settings-tabpanel-security'), getUser: () => currentUser });
 
   panel.querySelector('#edit-connection').addEventListener('click', () => onEditConnection());
   panel.querySelector('#settings-logout').addEventListener('click', () => onLogout());
   panel.querySelector('#settings-back').addEventListener('click', () => onClose());
 
   return {
-    open({ me, accounts }) {
+    /** Opens on `tab` when given; otherwise on the tab used last (the first one at the start). */
+    open({ me, accounts, tab }) {
+      tabs.select(tab ?? tabs.current);
       const defaultId = me.settings.defaultAccountId;
       const available = accounts.some((account) => account.id === defaultId);
       select.replaceChildren(option('', 'Nenhuma: mostrar a lista de contas'), ...accounts.map((account) => option(account.id, account.name)));
@@ -73,7 +97,11 @@ export function createSettings({ panel, onDefaultSaved, onAiChange, onEditConnec
       summaryRow('Acesso', connection.authMethod === 'token' ? 'Chave de API' : 'Senha do servidor');
       summaryRow('Criptografia', connection.hasEncryptionPassword ? 'Senha salva' : 'Não usada');
 
+      currentUser = me.user;
+      appearance.open(me.settings.theme);
+      security.open();
       aiSettings.open();
+      desktopSettings.open();
       desktopCard.open();
 
       const user = panel.querySelector('#session-user');

@@ -15,6 +15,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Finance Chat">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -51,9 +52,93 @@
           </label>
           <p class="form-hint" id="auth-hint" hidden>Use de 3 a 32 caracteres (letras sem acento, números, ponto, hífen ou sublinhado) e uma senha com pelo menos 8 caracteres.</p>
           <p class="form-notice" id="signup-closed" hidden>Novos cadastros estão desativados neste servidor.</p>
+          <p class="form-status info" id="handoff-login-notice" hidden>Entre para autorizar o app para computador.</p>
           <p class="form-error" id="auth-error" role="alert" hidden></p>
           <button class="primary-button" id="auth-submit" type="submit">Entrar</button>
         </form>
+        <div class="auth-alt" id="passkey-login" hidden>
+          <span class="auth-divider">ou</span>
+          <button class="secondary-button with-icon" id="passkey-login-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Entrar com passkey</span></button>
+          <p class="form-error" id="passkey-login-error" role="alert" hidden></p>
+        </div>
+        <div class="auth-alt" id="browser-login" hidden>
+          <span class="auth-divider">ou</span>
+          <button class="secondary-button with-icon" id="browser-login-button" type="button" aria-describedby="browser-login-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z"/></svg><span>Entrar pelo navegador</span></button>
+          <p class="form-hint" id="browser-login-hint">Para entrar com passkey ou com o gerenciador de senhas do navegador.</p>
+          <p class="form-error" id="browser-login-error" role="alert" hidden></p>
+        </div>
+        <div class="stack-form" id="handoff-wait" hidden>
+          <div class="panel-heading">
+            <h2 id="handoff-wait-title" tabindex="-1">Continue no navegador</h2>
+            <p>O Finance Chat foi aberto no seu navegador. Entre por lá e autorize este app. O navegador mostra este mesmo código:</p>
+          </div>
+          <p class="handoff-code" id="handoff-wait-code"></p>
+          <p class="form-status info" id="handoff-wait-status" role="status">Aguardando a autorização no navegador...</p>
+          <div class="field" id="handoff-wait-link" hidden>
+            <span id="handoff-link-label">O navegador não abriu? Copie este endereço e abra nele:</span>
+            <div class="secret-key">
+              <code id="handoff-link" aria-labelledby="handoff-link-label"></code>
+              <button class="ghost-icon" id="handoff-copy" type="button" aria-label="Copiar o endereço" title="Copiar o endereço"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></button>
+            </div>
+          </div>
+          <div class="form-footer">
+            <button class="link-button" id="handoff-reopen" type="button">Abrir o navegador de novo</button>
+            <button class="link-button" id="handoff-cancel" type="button">Cancelar</button>
+          </div>
+        </div>
+        <form id="mfa-form" class="stack-form" novalidate hidden aria-labelledby="mfa-title">
+          <div class="panel-heading">
+            <h2 id="mfa-title" tabindex="-1">Verificação em duas etapas</h2>
+            <p id="mfa-intro">Digite o código de 6 dígitos que aparece no seu app autenticador.</p>
+          </div>
+          <label class="field" id="mfa-code-field">
+            <span>Código do app autenticador</span>
+            <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+          </label>
+          <label class="field" id="mfa-recovery-field" hidden>
+            <span>Código de recuperação</span>
+            <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+          </label>
+          <p class="form-error" id="mfa-error" role="alert" hidden></p>
+          <button class="primary-button" id="mfa-submit" type="submit">Verificar</button>
+          <button class="secondary-button with-icon" id="mfa-passkey" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Usar uma passkey</span></button>
+          <div class="form-footer">
+            <button class="link-button" id="mfa-switch" type="button">Usar um código de recuperação</button>
+            <button class="link-button" id="mfa-cancel" type="button">Voltar</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="screen auth-screen handoff-screen" data-screen-name="handoff" hidden>
+      <div class="panel-card auth-card" id="handoff-card">
+        <div class="stack-form" id="handoff-ask">
+          <div class="card-top">
+            <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.7 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.8 7.5-9.5V6L12 3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg></div>
+            <div class="card-heading">
+              <h2 id="handoff-title" tabindex="-1">Autorizar o app para computador</h2>
+              <p id="handoff-intro"></p>
+            </div>
+          </div>
+          <div class="field">
+            <span id="handoff-code-label">Código mostrado no app</span>
+            <p class="handoff-code" id="handoff-code" aria-labelledby="handoff-code-label"></p>
+          </div>
+          <p class="form-hint">Só autorize se o mesmo código aparece agora no app do Finance Chat e se foi você quem clicou em “Entrar pelo navegador”.</p>
+          <p class="form-notice" id="handoff-network" hidden>Este pedido veio de outra rede, diferente da deste navegador. Se você não está usando o app agora, recuse.</p>
+          <p class="form-status" id="handoff-status" role="status" hidden></p>
+          <div class="form-actions">
+            <button class="secondary-button" id="handoff-deny" type="button">Recusar</button>
+            <button class="primary-button" id="handoff-approve" type="button">Autorizar</button>
+          </div>
+        </div>
+        <div class="stack-form" id="handoff-done" hidden>
+          <div class="panel-heading">
+            <h2 id="handoff-done-title" tabindex="-1"></h2>
+            <p id="handoff-done-text"></p>
+          </div>
+          <button class="primary-button" id="handoff-continue" type="button">Continuar no navegador</button>
+        </div>
       </div>
     </section>
 
@@ -192,126 +277,473 @@
               <p>Personalize o Finance Chat do seu jeito.</p>
             </div>
           </header>
-          <div class="settings-body">
-            <form class="settings-card default-card" id="default-account-form">
-              <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M3 7h16a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-5a3 3 0 0 1 0-6h7"/><circle cx="16" cy="14" r=".6"/></svg></div>
-              <div class="card-heading">
-                <h3>Conta padrão</h3>
-                <p>A conversa aberta automaticamente quando você entra no Finance Chat.</p>
+          <div class="settings-layout">
+            <nav class="settings-nav" aria-labelledby="settings-title">
+              <div class="settings-tabs" id="settings-tabs" role="tablist" aria-label="Seções das configurações" aria-orientation="vertical">
+                <button type="button" role="tab" class="settings-tab" id="settings-tab-general" data-tab="general" aria-controls="settings-tabpanel-general" aria-selected="true" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></svg><span>Geral</span></button>
+                <button type="button" role="tab" class="settings-tab" id="settings-tab-appearance" data-tab="appearance" aria-controls="settings-tabpanel-appearance" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg><span>Aparência</span></button>
+                <button type="button" role="tab" class="settings-tab" id="settings-tab-security" data-tab="security" aria-controls="settings-tabpanel-security" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.7 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.8 7.5-9.5V6L12 3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg><span>Segurança e autenticação</span></button>
+                <button type="button" role="tab" class="settings-tab" id="settings-tab-actual" data-tab="actual" aria-controls="settings-tabpanel-actual" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Actual Budget</span></button>
+                <button type="button" role="tab" class="settings-tab" id="settings-tab-ai" data-tab="ai" aria-controls="settings-tabpanel-ai" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z"/></svg><span>IA</span></button>
+                <button type="button" role="tab" class="settings-tab" id="settings-tab-app" data-tab="app" aria-controls="settings-tabpanel-app" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>App para computador</span></button>
               </div>
-              <label class="field default-field">
-                <span>Abrir ao entrar</span>
-                <select name="defaultAccountId" id="default-account-select"></select>
-              </label>
-              <button class="primary-button with-icon" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span>Salvar preferência</span></button>
-              <div class="card-messages">
-                <p class="form-notice" id="default-missing" hidden>A conta padrão escolhida não está mais disponível no Actual. Escolha outra.</p>
-                <p class="form-status" id="settings-status" role="status" hidden></p>
-              </div>
-            </form>
-
-            <section class="settings-card ai-card" id="ai-settings" aria-labelledby="ai-title">
-              <div class="ai-config">
-                <div class="card-top">
-                  <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z"/></svg></div>
+            </nav>
+            <div class="settings-body">
+              <div class="settings-tabpanel" id="settings-tabpanel-general" role="tabpanel" aria-labelledby="settings-tab-general" tabindex="-1">
+                <form class="settings-card default-card" id="default-account-form">
+                  <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M3 7h16a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-5a3 3 0 0 1 0-6h7"/><circle cx="16" cy="14" r=".6"/></svg></div>
                   <div class="card-heading">
-                    <h3 id="ai-title">Inteligência artificial</h3>
-                    <p>Opcional. Usa a sua conta da OpenAI para entender mensagens livres, vários lançamentos de uma vez e buscas no histórico desta conta. O que o Finance Chat já entende sozinho continua sem IA e sem custo.</p>
+                    <h3>Conta padrão</h3>
+                    <p>A conversa aberta automaticamente quando você entra no Finance Chat.</p>
                   </div>
-                </div>
-                <label class="switch switch-row">
-                  <span>Usar IA para interpretar mensagens</span>
-                  <input type="checkbox" role="switch" id="ai-enabled" aria-describedby="ai-enabled-hint">
-                </label>
-                <p class="form-hint" id="ai-enabled-hint">Desativada, nenhuma mensagem é enviada à OpenAI. A chave e o modelo salvos são mantidos. Lançamentos sempre passam pela sua confirmação.</p>
-                <form id="ai-form" class="stack-form" novalidate>
-                  <fieldset class="ai-fields" id="ai-fields" disabled>
-                    <legend class="sr-only">Configuração da OpenAI</legend>
-                    <div class="field">
-                      <label for="ai-key">Chave de API da OpenAI</label>
-                      <div class="input-with-button">
-                        <input name="apiKey" id="ai-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="512" placeholder="sk-..." aria-describedby="ai-key-hint">
-                        <button class="reveal-button" id="ai-key-reveal" type="button" aria-label="Mostrar a chave digitada" aria-pressed="false" title="Mostrar a chave digitada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
-                      </div>
-                      <small class="field-hint" id="ai-key-hint">Crie uma chave em platform.openai.com. Ela fica cifrada neste servidor e nunca é exibida de novo.</small>
-                    </div>
-                    <label class="field">
-                      <span>Modelo</span>
-                      <select name="model" id="ai-model" aria-describedby="ai-model-hint"></select>
-                      <small class="field-hint" id="ai-model-hint"></small>
-                    </label>
-                    <p class="form-status" id="ai-status" role="status" hidden></p>
-                    <div class="form-actions">
-                      <button class="secondary-button" id="ai-test" type="button">Testar chave e modelo</button>
-                      <button class="primary-button" id="ai-save" type="submit">Salvar</button>
-                    </div>
-                    <button class="link-button ai-remove" id="ai-remove-key" type="button" hidden>Remover a chave salva</button>
-                  </fieldset>
+                  <label class="field default-field">
+                    <span>Abrir ao entrar</span>
+                    <select name="defaultAccountId" id="default-account-select"></select>
+                  </label>
+                  <button class="primary-button with-icon" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span>Salvar preferência</span></button>
+                  <div class="card-messages">
+                    <p class="form-notice" id="default-missing" hidden>A conta padrão escolhida não está mais disponível no Actual. Escolha outra.</p>
+                    <p class="form-status" id="settings-status" role="status" hidden></p>
+                  </div>
                 </form>
-              </div>
-              <section class="usage-panel" aria-labelledby="ai-usage-title">
-                <div class="card-top">
-                  <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20v-6"/><path d="M12 20V4"/><path d="M18 20v-10"/></svg></div>
-                  <div class="card-heading">
-                    <h3 id="ai-usage-title">Consumo da IA</h3>
-                    <p>Uso registrado pelo Finance Chat com a sua chave da OpenAI.</p>
+
+                <section class="settings-card wide-card" aria-labelledby="session-title">
+                  <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></div>
+                  <div class="card-main">
+                    <div class="card-heading">
+                      <h3 id="session-title">Sessão</h3>
+                      <p id="session-user"></p>
+                    </div>
+                    <p class="form-hint">Ao sair, o histórico de mensagens salvo neste navegador também é apagado.</p>
                   </div>
-                </div>
-                <div class="usage-highlight">
-                  <div>
-                    <p id="ai-usage-month-label">Custo estimado no mês</p>
-                    <p class="usage-cost" id="ai-usage-month-cost">US$ 0,00</p>
+                  <button class="danger-button with-icon" id="settings-logout" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span>Sair da sessão</span></button>
+                </section>
+              </div>
+
+              <div class="settings-tabpanel" id="settings-tabpanel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" tabindex="-1" hidden>
+                <section class="settings-card theme-card" id="theme-settings" aria-labelledby="theme-title">
+                  <div class="card-top">
+                    <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg></div>
+                    <div class="card-heading">
+                      <h3 id="theme-title">Tema</h3>
+                      <p>As cores do Finance Chat neste e nos seus outros aparelhos. No padrão do sistema, o tema acompanha o modo claro ou escuro do aparelho.</p>
+                    </div>
                   </div>
-                  <span class="usage-coins" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="9" cy="7" rx="6" ry="2.6"/><path d="M3 7v4c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6V7"/><path d="M3 11v4c0 1.4 2.7 2.6 6 2.6 1.1 0 2.1-.1 3-.4"/><ellipse cx="16" cy="14" rx="5" ry="2.2"/><path d="M11 14v3.6c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V14"/></svg></span>
-                </div>
-                <dl class="usage-list" id="ai-usage"></dl>
-                <details class="usage-details">
-                  <summary>Acumulado desde o início</summary>
-                  <dl class="summary-list" id="ai-usage-total"></dl>
-                </details>
-                <p class="form-hint" id="ai-usage-note">Estimativa feita com os tokens informados pela OpenAI e a tabela oficial de preços. Inclui só as chamadas deste Finance Chat para o seu usuário: não é o saldo nem o consumo total da sua chave na OpenAI.</p>
-              </section>
-            </section>
-
-            <section class="settings-card wide-card" aria-labelledby="connection-title">
-              <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div>
-              <div class="card-main">
-                <div class="card-heading">
-                  <h3 id="connection-title">Conexão com o Actual</h3>
-                  <p>Usada para listar as contas e registrar as movimentações.</p>
-                </div>
-                <dl class="connection-grid" id="connection-summary"></dl>
+                  <fieldset class="theme-options">
+                    <legend class="sr-only">Tema</legend>
+                    <label class="theme-option">
+                      <span class="theme-preview is-system" aria-hidden="true"><span class="theme-preview-side"></span><span class="theme-preview-bubble"></span><span class="theme-preview-bubble is-user"></span></span>
+                      <span class="theme-option-label">
+                        <input type="radio" name="theme" value="system" checked>
+                        <svg class="theme-option-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+                        <span><strong>Padrão do sistema</strong><small>Acompanha o aparelho</small></span>
+                      </span>
+                    </label>
+                    <label class="theme-option">
+                      <span class="theme-preview is-light" aria-hidden="true"><span class="theme-preview-side"></span><span class="theme-preview-bubble"></span><span class="theme-preview-bubble is-user"></span></span>
+                      <span class="theme-option-label">
+                        <input type="radio" name="theme" value="light">
+                        <svg class="theme-option-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
+                        <span><strong>Claro</strong><small>Fundo claro</small></span>
+                      </span>
+                    </label>
+                    <label class="theme-option">
+                      <span class="theme-preview is-dark" aria-hidden="true"><span class="theme-preview-side"></span><span class="theme-preview-bubble"></span><span class="theme-preview-bubble is-user"></span></span>
+                      <span class="theme-option-label">
+                        <input type="radio" name="theme" value="dark">
+                        <svg class="theme-option-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg>
+                        <span><strong>Escuro</strong><small>Fundo escuro</small></span>
+                      </span>
+                    </label>
+                  </fieldset>
+                  <p class="form-status" id="theme-status" role="status" hidden></p>
+                </section>
               </div>
-              <button class="secondary-button with-icon" id="edit-connection" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span>Revisar conexão</span></button>
-            </section>
 
-            <section class="settings-card wide-card desktop-card" id="desktop-card" aria-labelledby="desktop-title">
-              <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
-              <div class="card-main">
-                <div class="card-heading">
-                  <h3 id="desktop-title">App para computador</h3>
-                  <p>Fica na bandeja do sistema e abre o registro rápido com Alt+Espaço: toque para digitar ou segure para falar. A voz é transcrita pela OpenAI com a chave do modo IA (custo no consumo da IA, acima).</p>
-                </div>
-                <p class="form-hint" id="desktop-status" role="status"></p>
-                <details class="usage-details" id="desktop-others" hidden>
-                  <summary>Todas as versões e verificação (SHA-256)</summary>
-                  <ul class="installer-list" id="desktop-list"></ul>
-                </details>
-              </div>
-              <a class="primary-button with-icon" id="desktop-download" href="#" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Baixar</span></a>
-            </section>
+              <div class="settings-tabpanel" id="settings-tabpanel-security" role="tabpanel" aria-labelledby="settings-tab-security" tabindex="-1" hidden>
+                <section class="settings-card security-card" id="password-card" aria-labelledby="password-title">
+                  <div class="card-top">
+                    <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16 7 3 3"/><path d="m18.5 4.5 2 2"/></svg></div>
+                    <div class="card-heading">
+                      <h3 id="password-title">Senha</h3>
+                      <p>A senha de acesso ao Finance Chat. Ao trocá-la, as outras sessões abertas (outros navegadores e aparelhos) são encerradas.</p>
+                    </div>
+                  </div>
+                  <form id="password-form" class="stack-form security-form" novalidate>
+                    <label class="field">
+                      <span>Senha atual</span>
+                      <input name="currentPassword" type="password" autocomplete="current-password" maxlength="128" required>
+                    </label>
+                    <div class="field-pair">
+                      <label class="field">
+                        <span>Nova senha</span>
+                        <input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="new-password-hint">
+                        <small class="field-hint" id="new-password-hint">Pelo menos 8 caracteres.</small>
+                      </label>
+                      <label class="field">
+                        <span>Repita a nova senha</span>
+                        <input name="confirmPassword" type="password" autocomplete="new-password" maxlength="128" required>
+                      </label>
+                    </div>
+                    <div class="second-factor" data-second-factor hidden>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="password-code-hint">
+                        <small class="field-hint" id="password-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
+                      </div>
+                    </div>
+                    <p class="form-status" id="password-status" role="status" hidden></p>
+                    <div class="form-actions single"><button class="primary-button with-icon" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16 7 3 3"/><path d="m18.5 4.5 2 2"/></svg><span>Alterar senha</span></button></div>
+                  </form>
+                </section>
 
-            <section class="settings-card wide-card" aria-labelledby="session-title">
-              <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></div>
-              <div class="card-main">
-                <div class="card-heading">
-                  <h3 id="session-title">Sessão</h3>
-                  <p id="session-user"></p>
-                </div>
-                <p class="form-hint">Ao sair, o histórico de mensagens salvo neste navegador também é apagado.</p>
+                <section class="settings-card security-card" id="totp-card" aria-labelledby="totp-title">
+                  <div class="card-top">
+                    <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/><path d="M9.5 9.5 11.2 11.2 14.5 8"/></svg></div>
+                    <div class="card-heading">
+                      <h3 id="totp-title">App autenticador</h3>
+                      <p>Verificação em duas etapas: além da senha, o Finance Chat pede o código de 6 dígitos gerado no seu celular. Funciona com Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Authy e outros.</p>
+                    </div>
+                    <span class="status-badge" id="totp-badge">Desativado</span>
+                  </div>
+
+                  <div class="stack-form security-step" data-step="off">
+                    <p class="form-status" role="status" hidden></p>
+                    <button class="primary-button with-icon" id="totp-start" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/><path d="M9.5 9.5 11.2 11.2 14.5 8"/></svg><span>Ativar app autenticador</span></button>
+                  </div>
+
+                  <form class="stack-form security-step" data-step="password" id="totp-password-form" novalidate hidden>
+                    <p class="form-hint">Para começar, confirme a sua senha.</p>
+                    <label class="field">
+                      <span>Senha</span>
+                      <input name="password" type="password" autocomplete="current-password" maxlength="128">
+                    </label>
+                    <div class="second-factor" data-second-factor hidden>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="totp-start-code-hint">
+                        <small class="field-hint" id="totp-start-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
+                      </div>
+                    </div>
+                    <p class="form-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                      <button class="primary-button" type="submit">Continuar</button>
+                    </div>
+                  </form>
+
+                  <form class="totp-setup security-step" data-step="scan" id="totp-scan-form" novalidate hidden>
+                    <div class="totp-qr-frame"><img class="totp-qr" id="totp-qr" alt="QR code para adicionar o Finance Chat ao app autenticador" width="200" height="200"></div>
+                    <div class="stack-form">
+                      <ol class="setup-steps">
+                        <li>No app autenticador, adicione uma conta e leia o QR code.</li>
+                        <li>Sem câmera? Escolha digitar a chave e use a chave abaixo (tipo: baseada em tempo).</li>
+                        <li>Digite o código de 6 dígitos que o app mostrar.</li>
+                      </ol>
+                      <div class="field">
+                        <span id="totp-secret-label">Chave para digitar no app</span>
+                        <div class="secret-key">
+                          <code id="totp-secret" aria-labelledby="totp-secret-label"></code>
+                          <button class="ghost-icon" id="totp-copy-secret" type="button" aria-label="Copiar a chave" title="Copiar a chave"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></button>
+                        </div>
+                      </div>
+                      <label class="field">
+                        <span>Código do app</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+                      </label>
+                      <p class="form-status" role="status" hidden></p>
+                      <div class="form-actions">
+                        <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                        <button class="primary-button" type="submit">Ativar</button>
+                      </div>
+                    </div>
+                  </form>
+
+                  <div class="stack-form security-step" data-step="codes" id="totp-codes" hidden>
+                    <p class="form-status success" id="totp-codes-title" tabindex="-1"></p>
+                    <p class="form-hint">Guarde estes códigos de recuperação num lugar seguro (um gerenciador de senhas, por exemplo). Se perder o celular, cada código permite entrar <strong>uma vez</strong> no lugar do código do app. Eles não serão mostrados de novo.</p>
+                    <ul class="recovery-codes" id="recovery-list" aria-label="Códigos de recuperação"></ul>
+                    <p class="form-status" id="recovery-copy-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button with-icon" id="recovery-copy" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg><span>Copiar códigos</span></button>
+                      <button class="secondary-button with-icon" id="recovery-download" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Baixar arquivo .txt</span></button>
+                    </div>
+                    <div class="form-actions single"><button class="primary-button with-icon" id="recovery-done" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span>Pronto, já guardei</span></button></div>
+                  </div>
+
+                  <div class="stack-form security-step" data-step="on" hidden>
+                    <p class="form-status" role="status" hidden></p>
+                    <dl class="connection-grid" id="totp-summary"></dl>
+                    <div class="form-actions">
+                      <button class="secondary-button" id="recovery-regenerate" type="button">Gerar novos códigos</button>
+                      <button class="danger-button" id="totp-disable" type="button">Desativar o app autenticador</button>
+                    </div>
+                  </div>
+
+                  <form class="stack-form security-step" data-step="confirm" id="totp-confirm-form" novalidate hidden>
+                    <p class="form-hint" id="totp-confirm-intro"></p>
+                    <label class="field">
+                      <span>Senha</span>
+                      <input name="password" type="password" autocomplete="current-password" maxlength="128">
+                    </label>
+                    <div class="second-factor" data-second-factor hidden>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="totp-confirm-code-hint">
+                        <small class="field-hint" id="totp-confirm-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
+                      </div>
+                    </div>
+                    <p class="form-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                      <button class="primary-button" type="submit" id="totp-confirm-submit">Confirmar</button>
+                    </div>
+                  </form>
+                </section>
+
+                <section class="settings-card security-card" id="passkey-card" aria-labelledby="passkey-title">
+                  <div class="card-top">
+                    <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg></div>
+                    <div class="card-heading">
+                      <h3 id="passkey-title">Passkeys</h3>
+                      <p>Entre com a digital, o rosto ou o PIN do aparelho, sem digitar usuário nem senha. A passkey fica no celular, no computador ou no gerenciador de senhas (iCloud, Google, Windows Hello, 1Password, Bitwarden...) e só funciona neste site.</p>
+                    </div>
+                    <span class="status-badge" id="passkey-badge">Nenhuma</span>
+                  </div>
+                  <p class="form-notice" id="passkey-unavailable" hidden></p>
+                  <ul class="passkey-list" id="passkey-list" aria-label="Passkeys cadastradas" hidden></ul>
+
+                  <div class="stack-form security-step" data-step="idle">
+                    <p class="form-status" role="status" hidden></p>
+                    <button class="primary-button with-icon" id="passkey-add" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Adicionar passkey</span></button>
+                  </div>
+
+                  <form class="stack-form security-step" data-step="add" id="passkey-add-form" novalidate hidden>
+                    <label class="field">
+                      <span>Nome da passkey</span>
+                      <input name="name" maxlength="60" autocomplete="off" placeholder="Ex.: iPhone, 1Password, notebook" aria-describedby="passkey-name-hint">
+                      <small class="field-hint" id="passkey-name-hint">Opcional. Ajuda a reconhecer a passkey na lista.</small>
+                    </label>
+                    <label class="field">
+                      <span>Senha</span>
+                      <input name="password" type="password" autocomplete="current-password" maxlength="128">
+                    </label>
+                    <div class="second-factor" data-second-factor hidden>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="passkey-add-code-hint">
+                        <small class="field-hint" id="passkey-add-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
+                      </div>
+                    </div>
+                    <p class="form-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                      <button class="primary-button" type="submit">Criar passkey</button>
+                    </div>
+                  </form>
+
+                  <form class="stack-form security-step" data-step="remove" id="passkey-remove-form" novalidate hidden>
+                    <p class="form-hint" id="passkey-remove-intro"></p>
+                    <label class="field">
+                      <span>Senha</span>
+                      <input name="password" type="password" autocomplete="current-password" maxlength="128">
+                    </label>
+                    <div class="second-factor" data-second-factor hidden>
+                      <label class="field" data-method="code">
+                        <span>Código do app autenticador</span>
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-describedby="passkey-remove-code-hint">
+                        <small class="field-hint" id="passkey-remove-code-hint">Os 6 dígitos que aparecem agora no app.</small>
+                      </label>
+                      <label class="field" data-method="recovery" hidden>
+                        <span>Código de recuperação</span>
+                        <input name="recoveryCode" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="11" placeholder="xxxxx-xxxxx">
+                      </label>
+                      <p class="second-factor-passkey" data-method="passkey" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.5"/><path d="M3 20v-.5A6 6 0 0 1 12.6 14.7"/><circle cx="17.5" cy="12.5" r="2.5"/><path d="M17.5 15v6"/><path d="M17.5 18.5h2"/></svg><span>Ao confirmar, o navegador pede a sua passkey (digital, rosto ou PIN do aparelho).</span></p>
+                      <div class="second-factor-switch">
+                        <button class="link-button" type="button" data-use="code" hidden>Usar o código do app autenticador</button>
+                        <button class="link-button" type="button" data-use="recovery" hidden>Usar um código de recuperação</button>
+                        <button class="link-button" type="button" data-use="passkey" hidden>Usar uma passkey</button>
+                      </div>
+                    </div>
+                    <p class="form-status" role="status" hidden></p>
+                    <div class="form-actions">
+                      <button class="secondary-button" type="button" data-cancel>Cancelar</button>
+                      <button class="danger-button" type="submit">Remover passkey</button>
+                    </div>
+                  </form>
+                </section>
               </div>
-              <button class="danger-button with-icon" id="settings-logout" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span>Sair da sessão</span></button>
-            </section>
+
+              <div class="settings-tabpanel" id="settings-tabpanel-actual" role="tabpanel" aria-labelledby="settings-tab-actual" tabindex="-1" hidden>
+                <section class="settings-card wide-card" aria-labelledby="connection-title">
+                  <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div>
+                  <div class="card-main">
+                    <div class="card-heading">
+                      <h3 id="connection-title">Conexão com o Actual</h3>
+                      <p>Usada para listar as contas e registrar as movimentações.</p>
+                    </div>
+                    <dl class="connection-grid" id="connection-summary"></dl>
+                  </div>
+                  <button class="secondary-button with-icon" id="edit-connection" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span>Revisar conexão</span></button>
+                </section>
+              </div>
+
+              <div class="settings-tabpanel" id="settings-tabpanel-ai" role="tabpanel" aria-labelledby="settings-tab-ai" tabindex="-1" hidden>
+                <section class="settings-card ai-card" id="ai-settings" aria-labelledby="ai-title">
+                  <div class="ai-config">
+                    <div class="card-top">
+                      <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z"/></svg></div>
+                      <div class="card-heading">
+                        <h3 id="ai-title">Inteligência artificial</h3>
+                        <p>Opcional. Usa a sua conta da OpenAI para entender mensagens livres, vários lançamentos de uma vez e buscas no histórico desta conta. O que o Finance Chat já entende sozinho continua sem IA e sem custo.</p>
+                      </div>
+                    </div>
+                    <label class="switch switch-row">
+                      <span>Usar IA para interpretar mensagens</span>
+                      <input type="checkbox" role="switch" id="ai-enabled" aria-describedby="ai-enabled-hint">
+                    </label>
+                    <p class="form-hint" id="ai-enabled-hint">Desativada, nenhuma mensagem é enviada à OpenAI. A chave e o modelo salvos são mantidos. Lançamentos sempre passam pela sua confirmação.</p>
+                    <form id="ai-form" class="stack-form" novalidate>
+                      <fieldset class="ai-fields" id="ai-fields" disabled>
+                        <legend class="sr-only">Configuração da OpenAI</legend>
+                        <div class="field">
+                          <label for="ai-key">Chave de API da OpenAI</label>
+                          <div class="input-with-button">
+                            <input name="apiKey" id="ai-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="512" placeholder="sk-..." aria-describedby="ai-key-hint">
+                            <button class="reveal-button" id="ai-key-reveal" type="button" aria-label="Mostrar a chave digitada" aria-pressed="false" title="Mostrar a chave digitada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                          </div>
+                          <small class="field-hint" id="ai-key-hint">Crie uma chave em platform.openai.com. Ela fica cifrada neste servidor e nunca é exibida de novo.</small>
+                        </div>
+                        <label class="field">
+                          <span>Modelo</span>
+                          <select name="model" id="ai-model" aria-describedby="ai-model-hint"></select>
+                          <small class="field-hint" id="ai-model-hint"></small>
+                        </label>
+                        <p class="form-status" id="ai-status" role="status" hidden></p>
+                        <div class="form-actions">
+                          <button class="secondary-button" id="ai-test" type="button">Testar chave e modelo</button>
+                          <button class="primary-button" id="ai-save" type="submit">Salvar</button>
+                        </div>
+                        <button class="link-button ai-remove" id="ai-remove-key" type="button" hidden>Remover a chave salva</button>
+                      </fieldset>
+                    </form>
+                  </div>
+                  <section class="usage-panel" aria-labelledby="ai-usage-title">
+                    <div class="card-top">
+                      <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20v-6"/><path d="M12 20V4"/><path d="M18 20v-10"/></svg></div>
+                      <div class="card-heading">
+                        <h3 id="ai-usage-title">Consumo da IA</h3>
+                        <p>Uso registrado pelo Finance Chat com a sua chave da OpenAI.</p>
+                      </div>
+                    </div>
+                    <div class="usage-highlight">
+                      <div>
+                        <p id="ai-usage-month-label">Custo estimado no mês</p>
+                        <p class="usage-cost" id="ai-usage-month-cost">US$ 0,00</p>
+                      </div>
+                      <span class="usage-coins" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="9" cy="7" rx="6" ry="2.6"/><path d="M3 7v4c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6V7"/><path d="M3 11v4c0 1.4 2.7 2.6 6 2.6 1.1 0 2.1-.1 3-.4"/><ellipse cx="16" cy="14" rx="5" ry="2.2"/><path d="M11 14v3.6c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V14"/></svg></span>
+                    </div>
+                    <dl class="usage-list" id="ai-usage"></dl>
+                    <details class="usage-details">
+                      <summary>Acumulado desde o início</summary>
+                      <dl class="summary-list" id="ai-usage-total"></dl>
+                    </details>
+                    <p class="form-hint" id="ai-usage-note">Estimativa feita com os tokens informados pela OpenAI e a tabela oficial de preços. Inclui só as chamadas deste Finance Chat para o seu usuário: não é o saldo nem o consumo total da sua chave na OpenAI.</p>
+                  </section>
+                </section>
+              </div>
+
+              <div class="settings-tabpanel" id="settings-tabpanel-app" role="tabpanel" aria-labelledby="settings-tab-app" tabindex="-1" hidden>
+                <section class="settings-card security-card" id="desktop-app-card" aria-labelledby="desktop-app-title" hidden>
+                  <div class="card-top">
+                    <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></svg></div>
+                    <div class="card-heading">
+                      <h3 id="desktop-app-title">Este app</h3>
+                      <p id="desktop-app-intro">Configurações do app para computador neste aparelho.</p>
+                    </div>
+                  </div>
+                  <form id="desktop-app-form" class="stack-form security-form" novalidate>
+                    <div class="field">
+                      <label for="desktop-server">Endereço do Finance Chat</label>
+                      <input id="desktop-server" readonly aria-describedby="desktop-server-hint">
+                      <small class="field-hint" id="desktop-server-hint">Para trocar, o app volta para a tela de conexão e reinicia com o novo endereço.</small>
+                    </div>
+                    <div class="form-actions single"><button class="secondary-button" id="desktop-change-server" type="button">Trocar o endereço</button></div>
+                    <label class="field">
+                      <span>Atalho do registro rápido</span>
+                      <select name="shortcut" aria-describedby="desktop-shortcut-hint"></select>
+                      <small class="field-hint" id="desktop-shortcut-hint">Toque no atalho para digitar. Segure enquanto fala para ditar e solte para transcrever.</small>
+                    </label>
+                    <p class="form-status error" id="desktop-shortcut-error" role="alert" hidden></p>
+                    <label class="switch switch-row">
+                      <span>Tocar um som quando a gravação começar e terminar</span>
+                      <input type="checkbox" role="switch" name="sounds">
+                    </label>
+                    <label class="switch switch-row">
+                      <span>Abrir o Finance Chat com o sistema (fica na bandeja)</span>
+                      <input type="checkbox" role="switch" name="autostart">
+                    </label>
+                    <p class="form-status" id="desktop-app-status" role="status" hidden></p>
+                    <div class="form-actions single"><button class="primary-button" type="submit">Salvar</button></div>
+                  </form>
+                </section>
+                <section class="settings-card wide-card desktop-card" id="desktop-card" aria-labelledby="desktop-title">
+                  <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
+                  <div class="card-main">
+                    <div class="card-heading">
+                      <h3 id="desktop-title">App para computador</h3>
+                      <p>Fica na bandeja do sistema e abre o registro rápido com Alt+Espaço: toque para digitar ou segure para falar. A voz é transcrita pela OpenAI com a chave do modo IA (o custo aparece no consumo da IA, na aba IA).</p>
+                    </div>
+                    <p class="form-hint" id="desktop-status" role="status"></p>
+                    <details class="usage-details" id="desktop-others" hidden>
+                      <summary>Todas as versões e verificação (SHA-256)</summary>
+                      <ul class="installer-list" id="desktop-list"></ul>
+                    </details>
+                  </div>
+                  <a class="primary-button with-icon" id="desktop-download" href="#" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span>Baixar</span></a>
+                </section>
+              </div>
+            </div>
           </div>
           </div>
         </section>

@@ -20,11 +20,36 @@ Implementada em `src/app.js`. Todas as respostas são JSON com `ok: true|false`.
 
 | Rota | Corpo | Respostas |
 | --- | --- | --- |
-| `GET /api/auth/options` | (nenhum) | `200 { signupOpen, firstUser }` |
+| `GET /api/auth/options` | (nenhum) | `200 { signupOpen, firstUser, passkeys }` (`passkeys`: o endereço usado aceita passkeys) |
 | `POST /api/auth/register` | `{ username, password }` | `201 { user }` com cookies · `400 INVALID_INPUT` · `403 SIGNUP_DISABLED` · `409 USERNAME_TAKEN` · `429` |
-| `POST /api/auth/login` | `{ username, password }` | `200 { user }` com cookies · `401 INVALID_CREDENTIALS` · `429 TOO_MANY_ATTEMPTS` (com `Retry-After`) |
+| `POST /api/auth/login` | `{ username, password }` | `200 { user }` com cookies · com o app autenticador ativo, `200 { mfaRequired: true, methods: { totp, recoveryCode, passkey } }` e o cookie `fc_mfa` (5 min) no lugar da sessão · `401 INVALID_CREDENTIALS` · `429 TOO_MANY_ATTEMPTS` (com `Retry-After`) |
+| `POST /api/auth/mfa` | `{ code }`, `{ recoveryCode }` ou `{ passkey: { challengeId, response } }` | `200 { user }` com cookies (e `recoveryCodesLeft` quando um código de recuperação foi usado) · `401 INVALID_CODE`/`PASSKEY_INVALID` (com `field`) · `401 MFA_EXPIRED` (volte à senha) · `429` (5 tentativas por usuário a cada 15 min) |
+| `POST /api/auth/mfa/passkey-options` | `{}` | `200 { challengeId, options }` para `navigator.credentials.get()`, só com as passkeys do usuário · `401 MFA_EXPIRED` |
+| `POST /api/auth/passkey/options` | `{}` | `200 { challengeId, options }` (qualquer passkey deste domínio pode responder) · `409 PASSKEY_UNAVAILABLE` |
+| `POST /api/auth/passkey` | `{ challengeId, response }` | `200 { user }` com cookies · `401 PASSKEY_INVALID`/`PASSKEY_EXPIRED` |
+| `POST /api/auth/handoff/start` | `{}` | `200 { id, pollToken, code, expiresAt }`: pedido de entrada do app para computador pelo navegador (5 min) |
+| `POST /api/auth/handoff/poll` | `{ pollToken }` | `200 { status: "pending" \| "denied" \| "expired" }` · `200 { status: "approved", user }` com cookies (uma vez) |
 | `POST /api/auth/refresh` | `{}` | `200` com cookies novos · `401 SESSION_EXPIRED` (cookies apagados) |
 | `POST /api/auth/logout` | `{}` | `200` (sessão revogada, cookies apagados) |
+
+## Segurança da conta
+
+Rotas com sessão. As que mudam algo sensível pedem **confirmação de identidade** no corpo: a senha (`password`, ou `currentPassword` na troca de senha) e, quando o usuário tem segundo fator neste endereço, um deles: `code` (app autenticador), `recoveryCode` ou `passkey: { challengeId, response }` (de `POST /api/security/passkey-challenge`). Falhas respondem `403` (nunca `401`, que o cliente trata como sessão expirada) com `field`: `INVALID_PASSWORD`, `INVALID_CODE`, `PASSKEY_REQUIRED`, `PASSKEY_INVALID`, `PASSKEY_EXPIRED`. Limite: 10 falhas por usuário a cada 15 minutos.
+
+| Rota | Corpo | Respostas |
+| --- | --- | --- |
+| `GET /api/security` | (nenhum) | `200 { totp: { enabled, since }, recoveryCodesLeft, passkeys: { available, reason, domain, items: [{ id, name, domain, createdAt, lastUsedAt, synced, here }] }, factors: { totp, recoveryCode, passkey } }` (`reason`: `ip`, `insecure` ou `host` quando passkeys não funcionam neste endereço) |
+| `POST /api/security/password` | confirmação + `{ newPassword }` | `200 { message, revokedSessions }`: as outras sessões são encerradas |
+| `POST /api/security/totp/setup` | confirmação | `200 { secret, uri, qr }` (chave em grupos de 4, `otpauth://`, QR em SVG `data:`) · `409 TOTP_ALREADY_ENABLED` |
+| `POST /api/security/totp/confirm` | `{ code }` | `200 { recoveryCodes, security }` (10 códigos, mostrados só agora) · `400 INVALID_CODE` · `409 NO_TOTP_SETUP` (30 min para confirmar) |
+| `POST /api/security/totp/disable` | confirmação | `200 { security }` (os códigos de recuperação também são apagados) |
+| `POST /api/security/recovery-codes` | confirmação | `200 { recoveryCodes, security }` (os anteriores deixam de valer) |
+| `POST /api/security/passkey-challenge` | `{}` | `200 { challengeId, options }` para confirmar com passkey · `409 NO_PASSKEY` |
+| `POST /api/security/passkeys/options` | confirmação | `200 { challengeId, options }` para `navigator.credentials.create()` · `409 PASSKEY_UNAVAILABLE`/`TOO_MANY_PASSKEYS` (20) |
+| `POST /api/security/passkeys` | `{ challengeId, response, name? }` | `201 { passkey, security }` · `400 PASSKEY_INVALID`/`PASSKEY_EXPIRED` · `409 PASSKEY_EXISTS` |
+| `POST /api/security/passkeys/remove` | confirmação + `{ id }` | `200 { security }` · `404 PASSKEY_NOT_FOUND` |
+| `POST /api/handoff/view` | `{ id }` | `200 { code, createdAt, expiresAt, sameNetwork }`: o pedido do app para computador a autorizar · `404 HANDOFF_NOT_FOUND` |
+| `POST /api/handoff/approve` · `POST /api/handoff/deny` | `{ id }` | `200` · `404 HANDOFF_NOT_FOUND` (aprovar) |
 
 ## Usuário e conexão
 
@@ -35,7 +60,7 @@ Implementada em `src/app.js`. Todas as respostas são JSON com `ok: true|false`.
   "ok": true,
   "user": { "id": 1, "username": "ana" },
   "connection": { "configured": true, "serverUrl": "https://actual.exemplo.com", "syncId": "…", "authMethod": "password", "hasEncryptionPassword": false },
-  "settings": { "defaultAccountId": "uuid-da-conta" },
+  "settings": { "defaultAccountId": "uuid-da-conta", "theme": "system" },
   "ai": { "enabled": false, "model": "gpt-6-luna", "hasKey": false, "keyUpdatedAt": null }
 }
 ```
@@ -63,7 +88,7 @@ Sincroniza e devolve as contas abertas e dentro do orçamento: `{ accounts: [{ i
 
 ### `PUT /api/settings`
 
-`{ defaultAccountId: "uuid" | null }`. A conta precisa estar na lista atual do usuário (`409 ACCOUNT_UNAVAILABLE` se não estiver).
+`{ defaultAccountId?: "uuid" | null, theme?: "system" | "light" | "dark" }` (ao menos um dos dois). A conta precisa estar na lista atual do usuário (`409 ACCOUNT_UNAVAILABLE` se não estiver). O tema também vem em `GET /api/me` (`settings.theme`).
 
 ## Modo IA
 

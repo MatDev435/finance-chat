@@ -12,7 +12,7 @@ A arquitetura, os fluxos e as decisões de acessibilidade estão em [docs/DESKTO
 
 | Caminho | Conteúdo |
 | --- | --- |
-| `src/` | Páginas embutidas no app: carregador (`index.html`, `quick.html`), configuração inicial e configurações do app (`settings.html`). |
+| `src/` | Páginas embutidas no app: carregador (`index.html`, `quick.html`) e a página de conexão (primeira execução e troca de endereço). As configurações do app ficam no site (aba **App para computador**). |
 | `src-tauri/src/` | Rust: janelas, bandeja, atalho global, voz (captura e sons), comandos. |
 | `src-tauri/permissions/default.toml` | Comandos que cada página pode chamar (o site só recebe o conjunto `site`). |
 | `src-tauri/capabilities/local.json` | Permissões das páginas embutidas. A permissão do site é concedida em tempo de execução, só para o endereço configurado. |

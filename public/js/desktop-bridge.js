@@ -1,8 +1,10 @@
 /**
  * Bridge to the Finance Chat desktop app (Tauri 2) when this page runs inside
  * it. The app only grants this site a few commands (desktop/src-tauri/
- * permissions/site.toml): hide or resize the quick window, open the main
- * window, start or stop voice capture and read the app's settings summary.
+ * permissions/default.toml): hide or resize the quick window, open the main
+ * window, start or stop voice capture, open the sign-in page in the system
+ * browser, read the app settings and save the preferences of the App tab
+ * (shortcut, sounds, autostart; never the server address).
  * In a normal browser every function is a harmless no-op.
  */
 const tauri = () => globalThis.__TAURI__ ?? null;
