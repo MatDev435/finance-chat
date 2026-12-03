@@ -166,11 +166,13 @@ function updateComposerHint() {
     : 'Você pode escrever em linguagem natural, como se estivesse falando.';
 }
 
-function openSettings() {
+/** Opens the settings; `tab` picks the tab (otherwise the one used last). */
+function openSettings({ tab } = {}) {
   if (!state.me) return;
+  const wasOpen = state.settingsOpen;
   state.settingsOpen = true;
-  settings.open({ me: state.me, accounts: state.accounts });
-  pushMobileState('settings');
+  settings.open({ me: state.me, accounts: state.accounts, tab });
+  if (!wasOpen) pushMobileState('settings');
   renderView({ navigated: true });
 }
 
