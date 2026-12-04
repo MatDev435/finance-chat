@@ -281,6 +281,41 @@ function parseSummaryRequest(text) {
   return null;
 }
 
+/*
+ * Long-term goal of a category, read only: "como está minha meta de 1Password?",
+ * "meta do 1Password", "quanto falta para a meta da viagem?", "quanto preciso
+ * guardar por mês para bater a meta de viagem em 6 meses?". The category is
+ * whatever follows "meta"; the number of months is optional. Free variations
+ * ("até junho", other word orders) are left to the AI.
+ */
+const GOAL_HELP = 'Não entendi a pergunta sobre a meta. Use, por exemplo: “como está minha meta de viagem?” ou “quanto preciso guardar por mês para bater a meta de viagem em 6 meses?”.';
+const GOAL_START = /^(?:e\s+)?(?:como|qual|quais|quanto|quanta|progresso|status|situa[cç][aã]o|andamento|minha|a\s+minha|a\s+meta|meta|me\s+(?:mostra|mostre|diz|diga|fala|fale)|mostra|mostre|ver)\b/i;
+const GOAL_WORD = /\bmetas?\b/i;
+const GOAL_MONTHS = new RegExp(String.raw`(?:^|\s)(?:em|durante|por|dentro\s+de|nos\s+pr[oó]ximos|n?(?:os|uns))\s+${COUNT}\s+m[eê]s(?:es)?(?=\s|$)`, 'i');
+const GOAL_TERM = /\bmetas?\s+(?:(?:de|do|da|dos|das|para|pra|pro|com|no|na|em)\s+)?(?:(?:o|a|os|as|meu|minha)\s+)?(.+)$/i;
+// A goal "category" that still carries another question, an amount or a period goes to the AI.
+const GOAL_TERM_REJECT = new RegExp(String.raw`(?:r\$|\$)|\b(?:reais|quanto|quanta|preciso|guardar|m[eê]s|meses|${MONTH_PATTERN}|at[eé]|e\s+(?:a|o|da|do|de)\s+meta)\b`, 'i');
+
+const GOAL_PREFIX_REJECT = new RegExp(String.raw`\d|(?:r\$|\$)|\b(?:at[eé]|dia|${MONTH_PATTERN}|ano)\b`, 'i');
+
+function parseGoalQuestion(text) {
+  if (!GOAL_START.test(text) || !GOAL_WORD.test(text)) return null;
+  let rest = text.replace(/[?.!]+$/, '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+  let months = null;
+  const monthsMatch = rest.match(GOAL_MONTHS);
+  if (monthsMatch) {
+    months = NUMBER_WORDS[monthsMatch[1].toLocaleLowerCase('pt-BR')] ?? Number(monthsMatch[1]);
+    if (!months || months > 120) fail('Informe um prazo de 1 a 120 meses.');
+    rest = `${rest.slice(0, monthsMatch.index)} ${rest.slice(monthsMatch.index + monthsMatch[0].length)}`.replace(/\s+/g, ' ').trim();
+  }
+  rest = rest.replace(/\s+(?:por|ao|a\s+cada|cada)\s+m[eê]s\b/i, '').trim();
+  const match = rest.match(GOAL_TERM);
+  const term = match?.[1]?.trim();
+  // A deadline or amount before "meta" ("até junho", "com 200 por mês") is not understood here: never ignored silently.
+  if (!term || GOAL_TERM_REJECT.test(term) || GOAL_PREFIX_REJECT.test(rest.slice(0, match.index))) fail(GOAL_HELP);
+  return { kind: 'category-goal', category: normalizeCategory(term), months };
+}
+
 const UNDO_COMMAND = /^(?:desfazer|desfaz|desfaça|desfaca)(?:\s+(?:o\s+)?(?:último|ultimo)(?:\s+(?:lançamento|lancamento|registro|movimentação|movimentacao))?)?[.!]*$/i;
 
 export function parseMessage(input) {
@@ -288,6 +323,7 @@ export function parseMessage(input) {
   if (!text) fail('Digite uma mensagem financeira.');
   if (UNDO_COMMAND.test(text)) return { kind: 'undo' };
   return parseSummaryRequest(text)
+    || parseGoalQuestion(text)
     || parseSpendingQuestion(text)
     || parseCanSpendQuestion(text)
     || parseAvailableCategoryQuestion(text)

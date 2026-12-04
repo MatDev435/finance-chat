@@ -54,6 +54,7 @@ O mesmo processo serve o frontend estático (`public/`) e a API (`/api/*`) na me
 | `validation.js` | Valida conta (por ID) e categoria (por nome) contra o orçamento. |
 | `transaction-mapping.js` | Converte o comando para o formato do Actual (centavos, `payee_name`, `notes`). |
 | `budget-availability.js`, `category-queries.js` | Consultas de saldo por categoria. |
+| `goals.js` | Meta de longo prazo de uma categoria: lê `categories.goal_def` (template do tipo `goal`) pela AQL, com `zero_budgets`/`reflect_budgets.long_goal` como alternativa, e calcula progresso e valor mensal. Só leitura. |
 | `undo.js` | Última confirmação de cada conversa (uma transação ou um lote completo), desfazível por 10 minutos, de uso único (em memória). |
 | `pending.js` | Prévias (simples ou lotes) aguardando confirmação: em memória, uma por usuário e conta, com ID de uso único e expiração. |
 | `backup.js` | Backup online do SQLite com rotação. |

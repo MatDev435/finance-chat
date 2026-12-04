@@ -62,6 +62,14 @@ export function isCompleteParse(intent) {
     return suspiciousName(intent.category) ? { complete: false, reason: 'category' } : { complete: true };
   }
 
+  if (intent.kind === 'category-goal') {
+    // Goal names often carry digits ("1Password"), so only money, operations and questions are suspicious here.
+    const name = intent.category;
+    return typeof name !== 'string' || MONEY.test(name) || OPERATION.test(name) || QUESTION.test(name)
+      ? { complete: false, reason: 'goal-category' }
+      : { complete: true };
+  }
+
   if (intent.kind === 'transaction') {
     const { command } = intent;
     if (!command) return { complete: false, reason: 'no-command' };

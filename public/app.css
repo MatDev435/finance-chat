@@ -602,3 +602,9 @@ h2[tabindex="-1"]:focus { outline: none; }
   .auth-screen { align-items: flex-start; padding-top: 1.2rem; }
 }
 @media (max-width: 390px) { .pending-badge { font-size: .65rem; } .transaction-amount { font-size: 1.25rem; } .message-actions { grid-template-columns: 1fr; } .clarify-picker { grid-template-columns: minmax(0, 1fr); } }
+/* Long-term goal card: progress bar under the heading. */
+.result-badge.progress { color: var(--purple-light); background: var(--well-2); border: 1px solid var(--accent-line-2); font-variant-numeric: tabular-nums; }
+.goal-progress { height: .65rem; margin-top: 1rem; overflow: hidden; background: var(--well-2); border: 1px solid var(--line-soft); border-radius: 99px; }
+.goal-progress-fill { display: block; height: 100%; min-width: 0; background: linear-gradient(90deg, var(--purple), var(--purple-light)); border-radius: inherit; transition: width .4s ease; }
+.goal-progress-fill.reached { background: var(--green); }
+@media (prefers-reduced-motion: reduce) { .goal-progress-fill { transition: none; } }

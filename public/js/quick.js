@@ -173,6 +173,8 @@ function renderResponse(data) {
       ...base, kind: 'spending', text: data.message,
       data: { category: data.category.name, available: data.available, requested: data.requested, remaining: data.remaining, canSpend: data.canSpend },
     });
+  } else if (data.kind === 'category-goal') {
+    addEntry({ ...base, kind: 'goal', text: data.message, data: { category: data.category.name, ...data.goal } });
   } else if (data.kind === 'transaction' || data.kind === 'batch') {
     const id = newEntryId();
     const type = data.kind === 'batch' ? 'batch' : 'preview';

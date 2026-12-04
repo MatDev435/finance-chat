@@ -8,7 +8,7 @@ export const HISTORY_LIMIT = 10;
 const VERSION = 'v1';
 const MAX_TEXT = 2000;
 const ROLES = new Set(['user', 'assistant']);
-const KINDS = new Set(['text', 'error', 'warning', 'preview', 'spending', 'batch', 'clarify', 'search', 'summary']);
+const KINDS = new Set(['text', 'error', 'warning', 'preview', 'spending', 'batch', 'clarify', 'search', 'summary', 'goal']);
 const STATUSES = new Set(['pending', 'confirmed', 'cancelled', 'failed', 'undone', 'partial', 'done']);
 
 export function historyPrefix(userId) {
@@ -105,6 +105,19 @@ function sanitizeData(kind, data) {
       date: text(data.date, 10),
       ...(data.notes ? { notes: text(data.notes, 500) } : {}),
       ...(Array.isArray(data.parts) ? { parts: data.parts.slice(0, 10).map((part) => ({ category: text(part?.category, 200), amount: number(part?.amount) })) } : {}),
+    };
+  }
+  if (kind === 'goal') {
+    const months = Number.isInteger(data.months) && data.months > 0 ? data.months : null;
+    return {
+      category: text(data.category, 200),
+      target: number(data.target) ?? 0,
+      saved: number(data.saved) ?? 0,
+      remaining: number(data.remaining) ?? 0,
+      percent: number(data.percent) ?? 0,
+      reached: Boolean(data.reached),
+      months,
+      monthly: months ? number(data.monthly) : null,
     };
   }
   if (kind === 'spending') {

@@ -169,6 +169,23 @@ como foi o mês passado?
 
 O resumo traz despesas, receitas, resultado e as maiores despesas da conta da conversa, mais o gasto do orçamento do mês (todas as contas), as categorias com mais gasto e as estouradas. Outros meses ("resumo de outubro") precisam do modo IA.
 
+## Metas de longo prazo
+
+Perguntas sobre a meta de longo prazo de uma categoria (o "long-term goal" do Actual, ou o antigo `#goal` nas notas), sem IA:
+
+```text
+como está minha meta de 1Password?
+meta da viagem
+quanto falta para bater a meta da viagem?
+qual o progresso da minha meta de carro?
+quanto preciso guardar por mês para bater a meta de viagem em 6 meses?
+quanto tenho que colocar nos próximos três meses para a meta de Reserva de emergência?
+```
+
+A categoria é o que vem depois de "meta" e passa pela mesma busca de categoria das outras perguntas (acentos, sugestões). O prazo é opcional: "em/durante/por/nos próximos N meses" (1 a 120). Um prazo em outro formato ("até junho") não é ignorado: a mensagem é recusada e, com o modo IA ativo, vai para a IA, que converte o mês em quantidade de meses.
+
+A resposta é um cartão com a meta, quanto já foi guardado (o saldo da categoria no mês atual), a porcentagem atingida, quanto falta e uma barra de progresso. Com prazo, mostra também quanto guardar por mês (arredondado para cima, para não ficar abaixo da meta). Só lê o orçamento; nada é alterado.
+
 ## Perguntas de categoria
 
 ```text

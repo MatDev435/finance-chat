@@ -13,6 +13,7 @@ export const icons = {
   question: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></svg>',
   summary: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/></svg>',
   notes: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h3"/></svg>',
+  goal: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></svg>',
   alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 3 20h18z"/><path d="M12 10v4M12 17h.01"/></svg>',
 };
 
@@ -393,6 +394,42 @@ function spendingCard(data) {
   return card;
 }
 
+const percentLabel = (value) => `${Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+
+/** Long-term goal of a category: target, saved, percent, remaining and a progress bar. Amounts in cents. */
+function goalCard(data) {
+  const card = element('section', 'transaction-card info-card goal-card');
+  card.setAttribute('aria-label', `Meta de ${data.category}`);
+  const badge = element('span', `result-badge ${data.reached ? 'yes' : 'progress'}`, data.reached ? 'Atingida' : percentLabel(data.percent));
+  card.append(cardHeading(icons.goal, 'META DE LONGO PRAZO', data.category, badge));
+
+  const bar = element('div', 'goal-progress');
+  bar.setAttribute('role', 'progressbar');
+  bar.setAttribute('aria-label', `Progresso da meta de ${data.category}`);
+  bar.setAttribute('aria-valuemin', '0');
+  bar.setAttribute('aria-valuemax', '100');
+  const shown = Math.min(100, Math.max(0, Number(data.percent) || 0));
+  bar.setAttribute('aria-valuenow', String(shown));
+  bar.setAttribute('aria-valuetext', `${percentLabel(data.percent)} da meta`);
+  const fill = element('span', `goal-progress-fill${data.reached ? ' reached' : ''}`);
+  fill.style.width = `${shown}%`;
+  bar.append(fill);
+  card.append(bar);
+
+  const details = element('div', 'transaction-details');
+  details.append(
+    detailRow('goal', 'Meta', formatCurrency(data.target / 100)),
+    detailRow('income', 'Já guardado', formatCurrency(data.saved / 100)),
+    detailRow('summary', 'Atingido', percentLabel(data.percent)),
+    detailRow('category', 'Falta', formatCurrency(data.remaining / 100)),
+  );
+  if (data.months && !data.reached) {
+    details.append(detailRow('date', `Por mês (${data.months === 1 ? '1 mês' : `${data.months} meses`})`, formatCurrency(data.monthly / 100)));
+  }
+  card.append(details);
+  return card;
+}
+
 /** What a screen reader hears for a new assistant message: its text plus the card's headline. */
 export function announcementFor(entry) {
   if (!entry || entry.role !== 'assistant') return '';
@@ -402,6 +439,7 @@ export function announcementFor(entry) {
   }
   if (entry.kind === 'batch' && entry.data) return `${text} ${entry.data.items.length} movimentações aguardando aprovação.`;
   if (entry.kind === 'search' && entry.data?.months?.length > 1) return `${text} Gráfico de barras com ${entry.data.months.length} meses no cartão.`;
+  if (entry.kind === 'goal' && entry.data) return `${text} Barra de progresso em ${percentLabel(entry.data.percent)}.`;
   if (entry.kind === 'summary' && entry.data) {
     const { data } = entry;
     return `${text} Despesas de ${formatCurrency(data.expenses / 100)} e receitas de ${formatCurrency(data.incomes / 100)} na conta ${data.account}.`;
@@ -464,6 +502,7 @@ export function createChatView({ conversation, typingIndicator, announcer }) {
     if (entry.kind === 'clarify' && entry.data) card = clarifyCard(entry, actions);
     if (entry.kind === 'search' && entry.data) card = searchCard(entry.data);
     if (entry.kind === 'summary' && entry.data) card = summaryCard(entry.data);
+    if (entry.kind === 'goal' && entry.data) card = goalCard(entry.data);
     if (card) bubble.append(card);
     if (actions?.suggestions?.length) {
       const row = element('div', 'suggestion-actions');

@@ -450,7 +450,7 @@ test('the account is checked before any token is spent, and the context carries 
   assert.equal(question.body.kind, 'text');
   assert.match(question.body.message, /despesa ou consultar/);
   const context = JSON.parse(app.openai.requests[0].body.input[1].content[0].text);
-  assert.deepEqual(Object.keys(context), ['today', 'weekday', 'currency', 'categories', 'draft', 'lastSearch', 'message']);
+  assert.deepEqual(Object.keys(context), ['today', 'weekday', 'currency', 'categories', 'draft', 'lastSearch', 'previous', 'message']);
   assert.equal(context.categories.includes('Categoria antiga'), false, 'hidden categories are not sent');
   assert.equal(JSON.stringify(context).includes('cat-'), false);
   assert.equal(JSON.stringify(context).includes('12345'), false, 'no balances');
@@ -509,5 +509,23 @@ test('AI calls are rate limited per user', async () => {
   assert.equal(blocked.status, 429);
   assert.equal(blocked.body.code, 'AI_TOO_MANY');
   assert.equal(app.openai.pending, 0);
+  await app.close();
+});
+
+test('the last exchange (5 minutes) is the context of a short reply; cards go only by kind', async () => {
+  const { app, send } = await aiApp();
+  app.openai.replyPlan(plan({ question: 'Você quis dizer a categoria 1Password?' }));
+  await send('como está a meta de one password');
+  app.openai.replyPlan(plan({ question: 'Ok.' }));
+  await send('sim');
+  const context = JSON.parse(app.openai.requests[1].body.input[1].content[0].text);
+  assert.deepEqual(context.previous, { user: 'como está a meta de one password', assistant: 'Você quis dizer a categoria 1Password?' });
+
+  await send('quanto tenho em alimentação?');
+  app.openai.replyPlan(plan({ question: 'Ok.' }));
+  await send('e em livre');
+  const last = JSON.parse(app.openai.requests.at(-1).body.input[1].content[0].text);
+  assert.equal(last.previous.user, 'quanto tenho em alimentação?');
+  assert.equal(last.previous.assistant, '[saldo da categoria mostrado]');
   await app.close();
 });

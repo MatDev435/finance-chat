@@ -171,3 +171,12 @@ test('month-by-month searches keep their months', () => {
   assert.equal(entry.data.result, 'by_month');
   assert.deepEqual(entry.data.months, [{ month: '2026-10', count: 2, total: -12500 }]);
 });
+
+test('goal cards keep only display fields, with the monthly amount only when there is a deadline', () => {
+  const clean = sanitizeEntry({
+    role: 'assistant', kind: 'goal', text: 'Meta', data: { category: '1Password', target: 30000, saved: 18000, remaining: 12000, percent: 60, reached: false, months: 6, monthly: 2000, id: 'pw', extra: 'x' },
+  });
+  assert.deepEqual(clean.data, { category: '1Password', target: 30000, saved: 18000, remaining: 12000, percent: 60, reached: false, months: 6, monthly: 2000 });
+  const noDeadline = sanitizeEntry({ role: 'assistant', kind: 'goal', text: 'Meta', data: { category: 'Viagem', target: 1, saved: 0, remaining: 1, percent: 0, months: null, monthly: 5 } });
+  assert.equal(noDeadline.data.monthly, null);
+});
