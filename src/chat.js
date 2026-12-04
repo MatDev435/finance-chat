@@ -19,6 +19,7 @@ import { evaluateCategorySpending } from './category-queries.js';
 import * as text from './chat-text.js';
 import { resolveDate } from './dates.js';
 import { draftContext, draftItemsFrom, itemSummaries } from './drafts.js';
+import { getCategoryGoal } from './goals.js';
 import { HttpError } from './http.js';
 import { isCompleteParse } from './parse-check.js';
 import { amountToCents, parseAmount, parseMessage } from './parser.js';
@@ -131,6 +132,21 @@ export function createChat({ actual, pending, undo, conversations, aiStore, inte
     };
   }
 
+  /** Long-term goal of a category: a card with the progress, or a plain text when the category has no goal. */
+  async function goalAnswer({ connection, category, months, categoryId }) {
+    const month = currentLocalDate().slice(0, 7);
+    const result = await actual.run(connection, (api) => getCategoryGoal(api, { category, categoryId, month, months }));
+    if (!result.goal) return textAnswer(text.noGoalText(result.category.name));
+    return {
+      ok: true,
+      kind: 'category-goal',
+      message: text.goalText(result.category.name, result.goal),
+      category: result.category,
+      month,
+      goal: result.goal,
+    };
+  }
+
   function previewOf({ command, validation, mapped, date }) {
     return {
       command: publicCommand(command),
@@ -216,6 +232,7 @@ export function createChat({ actual, pending, undo, conversations, aiStore, inte
   async function runParsed({ userId, accountId, intent, categoryId, connection }) {
     if (intent.kind === 'summary') return summary.answer({ accountId, connection, request: { period: intent.period, month: null, year: null } });
     if (intent.kind === 'search') return search.answer({ userId, accountId, connection, request: intent.search });
+    if (intent.kind === 'category-goal') return goalAnswer({ connection, category: intent.category, months: intent.months, categoryId });
     if (intent.kind === 'category-available' || intent.kind === 'category-can-spend') {
       return categoryAnswer({ connection, kind: intent.kind, category: intent.category, amount: intent.amount, categoryId });
     }
@@ -247,6 +264,15 @@ export function createChat({ actual, pending, undo, conversations, aiStore, inte
   async function runQuery(userId, accountId, connection, operation) {
     if (operation.kind === 'search') return search.answer({ userId, accountId, connection, request: operation.search });
     if (operation.kind === 'summary') return summary.answer({ accountId, connection, request: operation.summary });
+    if (operation.kind === 'category-goal') {
+      if (!operation.category) return textAnswer('De qual categoria você quer ver a meta?');
+      try {
+        return await goalAnswer({ connection, category: operation.category, months: operation.months });
+      } catch (error) {
+        if (error.categoryMiss) return textAnswer(error.message);
+        throw error;
+      }
+    }
     if (!operation.category) return textAnswer(operation.kind === 'category-can-spend' ? 'Em qual categoria você quer simular o gasto?' : 'De qual categoria você quer saber o saldo?');
     if (operation.kind === 'category-can-spend' && operation.amount === null) return textAnswer(`Qual valor você quer simular em ${operation.category}?`);
     try {
@@ -278,7 +304,7 @@ export function createChat({ actual, pending, undo, conversations, aiStore, inte
     }
 
     const transactions = operations.filter((operation) => operation.kind === 'transaction');
-    const queries = operations.filter((operation) => ['category-available', 'category-can-spend', 'search', 'summary'].includes(operation.kind));
+    const queries = operations.filter((operation) => ['category-available', 'category-can-spend', 'category-goal', 'search', 'summary'].includes(operation.kind));
     const wantsUndo = operations.some((operation) => operation.kind === 'undo');
     const unsupported = operations.some((operation) => operation.kind === 'unsupported');
 
@@ -332,6 +358,7 @@ export function createChat({ actual, pending, undo, conversations, aiStore, inte
       categories: contextCategories(categories),
       draft: draft ? draftContext(draft.items) : null,
       lastSearch: lastSearch ? search.context(lastSearch) : null,
+      previous: conversations.getExchange(userId, accountId),
       message,
     };
     aiLimiter.hit(limiterKey);
@@ -351,11 +378,43 @@ export function createChat({ actual, pending, undo, conversations, aiStore, inte
 
   /* ---------- Entry points ---------- */
 
-  return {
+  /**
+   * What the next message's context says about this answer. Plain texts
+   * (questions, suggestions, notices) go as written; cards only by kind, so
+   * balances and amounts never reach the model through this context.
+   */
+  const CARD_LABELS = {
+    transaction: 'prévia de uma movimentação mostrada', batch: 'prévia de várias movimentações mostrada', clarify: null,
+    'category-available': 'saldo da categoria mostrado', 'category-can-spend': 'simulação de gasto mostrada', 'category-goal': 'meta da categoria mostrada',
+    search: 'resultado da busca mostrado', summary: 'resumo do mês mostrado', undo: 'movimentação desfeita',
+  };
+  function answerText(result) {
+    if (!result) return '';
+    if (result.kind === 'answers') return result.answers.map(answerText).join(' ');
+    const label = CARD_LABELS[result.kind];
+    const main = label ? `[${label}]` : (result.message || '');
+    return [main, ...(result.notes || [])].join(' ');
+  }
+
+  const chat = {
     performUndo,
 
-    /** POST /api/chat/preview. Writes nothing. */
+    /**
+     * POST /api/chat/preview. Writes nothing. The message and the text of its
+     * answer (or error) are kept for 5 minutes as the AI's context for the next one.
+     */
     async handleMessage({ userId, accountId, message, categoryId }) {
+      try {
+        const result = await chat.answerMessage({ userId, accountId, message, categoryId });
+        conversations.putExchange(userId, accountId, { user: message, assistant: answerText(result) });
+        return result;
+      } catch (error) {
+        if (typeof message === 'string' && error?.message) conversations.putExchange(userId, accountId, { user: message, assistant: error.message });
+        throw error;
+      }
+    },
+
+    async answerMessage({ userId, accountId, message, categoryId }) {
       const settings = aiStore.settings(userId);
       const aiOn = settings.enabled && settings.hasKey;
       let intent = null;
@@ -450,6 +509,7 @@ export function createChat({ actual, pending, undo, conversations, aiStore, inte
       };
     },
   };
+  return chat;
 
   async function confirmBatch(userId, entry, connection) {
     let result;

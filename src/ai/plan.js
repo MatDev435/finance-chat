@@ -149,6 +149,8 @@ function operationFrom(raw) {
       return { kind: 'category-available', category: capitalized(cleanText(raw.category, 120)) };
     case 'simulate_spend':
       return { kind: 'category-can-spend', category: capitalized(cleanText(raw.category, 120)), amount: amountFrom(raw.amount) };
+    case 'category_goal':
+      return { kind: 'category-goal', category: capitalized(cleanText(raw.category, 120)), months: intFrom(raw.months, 1, 120) };
     case 'search_transactions':
       return { kind: 'search', search: searchFrom(raw.search) };
     case 'month_summary':

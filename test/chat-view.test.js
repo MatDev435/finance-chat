@@ -28,3 +28,7 @@ test('month summary: month label and announcement with the account totals', asyn
   const spoken = announcementFor({ role: 'assistant', kind: 'summary', text: 'Resumo de novembro de 2026.', data: { expenses: 36500, incomes: 500000, account: 'Nubank' } });
   assert.match(spoken.replace(/ /g, ' '), /^Resumo de novembro de 2026\. Despesas de R\$ 365,00 e receitas de R\$ 5\.000,00 na conta Nubank\.$/);
 });
+
+test('goal cards announce the progress of the bar', () => {
+  assert.equal(announcementFor({ role: 'assistant', kind: 'goal', text: 'Meta de 1Password.', data: { percent: 33.3 } }), 'Meta de 1Password. Barra de progresso em 33,3%.');
+});

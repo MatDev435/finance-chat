@@ -770,6 +770,8 @@ function renderResponse(accountId, data) {
       ...base, kind: 'spending', text: data.message,
       data: { category: data.category.name, available: data.available, requested: data.requested, remaining: data.remaining, canSpend: data.canSpend },
     });
+  } else if (data.kind === 'category-goal') {
+    addEntry(accountId, { ...base, kind: 'goal', text: data.message, data: { category: data.category.name, ...data.goal } });
   } else if (data.kind === 'transaction') {
     const entryId = newEntryId();
     state.live.set(entryId, { type: 'preview', accountId, pendingId: data.pendingId });

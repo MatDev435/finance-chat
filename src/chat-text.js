@@ -144,8 +144,8 @@ export function clarifyText(missing, items, { ignored = false } = {}) {
 
 export const MIXED_NOTICE = 'Não registrei nenhuma movimentação: quando uma mensagem mistura perguntas e lançamentos, só as perguntas são respondidas. Para registrar, envie o lançamento em uma nova mensagem.';
 export const UNDO_NOTICE = 'Para desfazer a última movimentação desta conversa, digite “desfazer” ou use o botão ↶ Desfazer. A IA não apaga movimentações.';
-export const UNSUPPORTED_NOTICE = 'Isso eu não consigo fazer pelo Finance Chat. Posso registrar despesas e receitas (inclusive várias de uma vez ou divididas entre categorias), consultar o saldo das categorias, simular compras, buscar transações desta conta e mostrar o resumo do mês.';
-export const NOT_UNDERSTOOD = 'Não entendi a mensagem. Você pode registrar despesas e receitas, consultar o saldo de uma categoria, simular uma compra, buscar transações desta conta ou pedir o resumo do mês.';
+export const UNSUPPORTED_NOTICE = 'Isso eu não consigo fazer pelo Finance Chat. Posso registrar despesas e receitas (inclusive várias de uma vez ou divididas entre categorias), consultar o saldo das categorias e as metas de longo prazo, simular compras, buscar transações desta conta e mostrar o resumo do mês.';
+export const NOT_UNDERSTOOD = 'Não entendi a mensagem. Você pode registrar despesas e receitas, consultar o saldo ou a meta de uma categoria, simular uma compra, buscar transações desta conta ou pedir o resumo do mês.';
 export const TOO_MANY_QUERIES_NOTICE = 'Respondi às três primeiras perguntas. Envie as outras em uma nova mensagem.';
 export const DRAFT_DISCARDED = 'Pronto, descartei as movimentações incompletas. Nada foi registrado.';
 
@@ -159,6 +159,23 @@ export function spendingText(categoryName, spending) {
   return spending.canSpend
     ? `Sim, você pode gastar esse valor em ${categoryName}.`
     : `Não, você não tem saldo suficiente para esse gasto em ${categoryName}.`;
+}
+
+/* ---------- Long-term goals ---------- */
+
+const percentText = (value) => `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+
+export function noGoalText(categoryName) {
+  return `A categoria ${categoryName} não tem uma meta de longo prazo no Actual Budget. Crie a meta na categoria (no Actual) e pergunte de novo.`;
+}
+
+export function goalText(categoryName, goal) {
+  const progress = `${centsText(goal.saved)} de ${centsText(goal.target)} (${percentText(goal.percent)})`;
+  if (goal.reached) return `Meta de ${categoryName} atingida: ${progress}.`;
+  const base = `Meta de ${categoryName}: ${progress}. Faltam ${centsText(goal.remaining)}.`;
+  if (!goal.months) return base;
+  const period = goal.months === 1 ? 'em 1 mês' : `em ${goal.months} meses`;
+  return `${base} Para bater a meta ${period}, guarde ${centsText(goal.monthly)} por mês.`;
 }
 
 /* ---------- Transaction search ---------- */

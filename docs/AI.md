@@ -91,7 +91,7 @@ Uma chamada à **Responses API** com **Structured Outputs** (`text.format: json_
 }
 ```
 
-Intenções: `create_transaction`, `category_balance`, `simulate_spend`, `search_transactions`, `month_summary`, `undo`, `unsupported`. O schema completo e as instruções fixas estão em `src/ai/plan-schema.js`; a validação campo a campo, em `src/ai/plan.js` (tipos, enums, tamanhos, valores positivos, datas). Um plano fora do contrato é recusado inteiro (`AI_INVALID_PLAN`).
+Intenções: `create_transaction`, `category_balance`, `simulate_spend`, `search_transactions`, `month_summary`, `category_goal`, `undo`, `unsupported`. O schema completo e as instruções fixas estão em `src/ai/plan-schema.js`; a validação campo a campo, em `src/ai/plan.js` (tipos, enums, tamanhos, valores positivos, datas). Um plano fora do contrato é recusado inteiro (`AI_INVALID_PLAN`).
 
 O que vai para a OpenAI em cada chamada:
 
@@ -100,9 +100,10 @@ O que vai para a OpenAI em cada chamada:
 - os **nomes** das categorias visíveis do orçamento (sem IDs, sem saldos);
 - o rascunho pendente, se houver (valores, beneficiários e categorias já conhecidas, sem IDs);
 - os filtros da última busca, se houver (nunca os resultados);
+- a última troca da conversa, dos últimos 5 minutos: a mensagem anterior e o texto da resposta quando foi um texto (pergunta, sugestão de categoria, aviso). Respostas em cartão (saldo, meta, busca, resumo, prévia) vão só como o tipo, como "[saldo da categoria mostrado]", nunca com valores;
 - a mensagem.
 
-Nunca vão: nomes de contas, saldos, transações, o histórico do chat, IDs, credenciais. As respostas são pedidas com `store: false`.
+Nunca vão: nomes de contas, saldos, transações, o histórico do chat (além da última troca acima), IDs, credenciais. As respostas são pedidas com `store: false`.
 
 ## Categorias
 
@@ -133,7 +134,9 @@ Dois contextos curtos, em memória, por usuário e conta, válidos por 15 minuto
 - **rascunho**: lançamentos que ainda não têm valor ou categoria. Um novo lançamento completo o substitui; "esquece"/"cancela" ou o botão **Descartar** o apagam. Se a conexão com o Actual mudar, ele é descartado.
 - **última busca**: só os filtros. "E quanto gastei no total?" ou "e em outubro?" reaproveitam os filtros e trocam apenas o que mudou.
 
-Reiniciar o servidor esquece os dois, como já acontecia com as prévias.
+Há também a **última troca** (5 minutos): permite responder "sim" a uma sugestão ("Você quis dizer 1Password?") ou continuar com "e a de viagem?". É limitada a 300 caracteres da mensagem e 500 da resposta, para quase não aumentar os tokens.
+
+Reiniciar o servidor esquece tudo isso, como já acontecia com as prévias.
 
 ## Busca de transações
 
